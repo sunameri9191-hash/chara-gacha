@@ -170,6 +170,15 @@
   }
 
   // ---------- ボスに渡す文 ----------
+  // 白あんへのお願い（2026-12-12〜 ナソの希望。送るまでスマホに覚えておく）
+  const wishBox = () => document.getElementById('wish');
+  const wishText = () => (wishBox()?.value || '').trim().slice(0, 2000);
+  (function initWish() {
+    const w = wishBox(); if (!w) return;
+    w.value = localStorage.getItem('cg_wish') || '';
+    w.addEventListener('input', () => localStorage.setItem('cg_wish', w.value));
+  })();
+
   function exportText() {
     const h = chartOf(st.heroine), p = chartOf(st.partner), n = chartOf(st.neck), cp = couple(h, p);
     const starsLine = c => [...Astro.ORDER, 'asc', 'mc'].map(k => `${PLANET[k]}${SIGNS[c.pos[k].sign]}${Math.floor(c.pos[k].lon % 30)}°${['asc', 'mc'].includes(k) ? '' : c.pos[k].house + 'H'}`).join(' / ');
@@ -182,6 +191,7 @@
       '', sec('相手役', st.partner, p, 'partner'),
       '', '■ふたりのこと', '〈惹かれ合うところ〉', li(cp.good), '〈試されるところ〉', li(cp.hard), '〈すれ違いやすいところ〉', li(cp.gap),
       '', sec('封筒：ネック役', st.neck, n, 'neck'), '〈ふたりとの噛み合わなさ〉', li(neckTouch(n, h, p)),
+      ...(wishText() ? ['', '■ナソからのお願い（白あんに伝える）', wishText()] : []),
     ].join('\n');
   }
 
@@ -248,7 +258,7 @@
     try {
       const dir = await orderFolder();
       const name = `注文_${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
-      const job = { code: encode(), at: new Date().toISOString(), text: exportText() };
+      const job = { code: encode(), at: new Date().toISOString(), text: exportText(), wish: wishText() };
       const b = 'cg' + Math.random().toString(36).slice(2);
       const body = `--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name, parents: [dir] })}\r\n` +
                    `--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(job)}\r\n--${b}--`;
@@ -257,6 +267,7 @@
       if (r.status === 404) localStorage.removeItem('cg_orderDir');
       if (!r.ok) throw new Error('ドライブ ' + r.status);
       const sent = JSON.parse(localStorage.getItem('cg_sent') || '[]'); sent.push(encode()); localStorage.setItem('cg_sent', JSON.stringify(sent.slice(-50)));
+      if (wishText()) { wishBox().value = ''; localStorage.removeItem('cg_wish'); }
       toast('ボスに送ったよ。できたらスマホに知らせるね');
     } catch (err) { alert('送れなかった：' + err.message); }
     finally { btn.disabled = false; btn.textContent = label; }
