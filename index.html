@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#3b2a4a">
+<meta name="robots" content="noindex">
+<title>キャラシート・ガチャ</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>キャラシート・ガチャ</h1>
+  <label class="sw"><input type="checkbox" id="hideStars"> 星の言葉をかくす（白あんの見え方）</label>
+</header>
+<main id="out"></main>
+<section class="card histc">
+  <details><summary>回したきろく（★で残す）</summary><ul id="hist"></ul></details>
+</section>
+<p class="note">ふたりのシートは白あんに。✉ ネック役は封筒として別のファイルで渡す。星座のことは白あんには伝えない。</p>
+<nav class="bar">
+  <button id="copy" class="sec">ボスに渡す文をコピー</button>
+  <button id="rollAll" class="pri">🎲 ガチャを回す</button>
+</nav>
+<div id="toast"></div>
+<script src="chart.js"></script>
+<script src="dict.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

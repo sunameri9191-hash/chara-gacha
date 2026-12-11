@@ -1,0 +1,58 @@
+:root{--bg:#f7f2ec;--card:#fffdf9;--ink:#3a2f36;--mut:#8a7a82;--acc:#7a4f8f;--acc2:#c98b5a;--line:#e8ddd3;--h:#b0567a;--p:#4f6f9f;--n:#6f6f6f}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.7 -apple-system,"Hiragino Sans","Noto Sans JP","Yu Gothic UI",sans-serif;padding-bottom:calc(96px + env(safe-area-inset-bottom))}
+header{position:sticky;top:0;z-index:5;background:#3b2a4a;color:#fff;padding:10px 14px calc(8px);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 10px}
+h1{font-size:18px;margin:0;letter-spacing:.05em}
+.sw{font-size:12px;opacity:.9;display:flex;align-items:center;gap:6px}
+.sw input{width:18px;height:18px}
+main{padding:10px}
+.empty{text-align:center;color:var(--mut);margin:40vh 0 0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin:0 0 12px;box-shadow:0 1px 3px #0000000d}
+.card.heroine{border-top:5px solid var(--h)} .card.partner{border-top:5px solid var(--p)} .card.two{border-top:5px solid var(--acc2)}
+.card.neck{border:1px dashed #a99;background:#fbf8f4}
+.head{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+.ttl{font-weight:700;font-size:17px;display:block}
+.sub{font-size:12px;color:var(--mut);display:block}
+.tools{display:flex;gap:6px;flex-shrink:0}
+button{font:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.mini{border:1px solid var(--line);background:#fff;border-radius:10px;min-width:44px;height:40px;padding:0 10px;font-size:15px}
+.mini.on{background:#efe4f3;border-color:var(--acc)}
+.birth{font-size:13px;color:var(--mut);margin:4px 0 6px}
+.row{padding:8px 0;border-top:1px solid var(--line)}
+.lb{font-size:12px;color:var(--acc);font-weight:700}
+.tx{display:block}
+.sk{display:block;font-size:11px;color:var(--mut)}
+.sk::before{content:"✦ "}
+.hide-stars .sk,.hide-stars .chart,.hide-stars .birth{display:none}
+h4{margin:12px 0 4px;font-size:14px;color:var(--acc)}
+.pairs{list-style:none;margin:0;padding:0}
+.pairs li{padding:6px 0 6px 12px;border-left:3px solid var(--line);margin:4px 0}
+details>summary{cursor:pointer;list-style:none}
+details>summary::-webkit-details-marker{display:none}
+.chart summary{font-size:13px;color:var(--acc);padding:4px 0}
+.chart summary::before{content:"▸ "} .chart[open] summary::before{content:"▾ "}
+.neck>details>summary{padding:2px 0}
+.neck>details>summary .ttl::after{content:"（タップで開く）";font-size:12px;font-weight:400;color:var(--mut)}
+.neck>details[open]>summary .ttl::after{content:""}
+.neck .tools{margin:8px 0}
+.wheel{display:block;width:min(260px,80vw);margin:4px auto}
+.w1{fill:#fbf6ef;stroke:#bba} .w2{fill:none;stroke:#cbb} .wl{stroke:#cbb} .wh{stroke:#ddd} .wa{stroke:var(--acc);stroke-width:1.5}
+.wg{font-size:11px;text-anchor:middle;dominant-baseline:central;fill:#866}
+.wp{font-size:11px;text-anchor:middle;dominant-baseline:central;fill:var(--ink);font-weight:700}
+.wasc{font-size:8px;fill:var(--acc)}
+.stars{display:grid;grid-template-columns:1fr 1fr;gap:2px 10px;font-size:13px;margin:6px 0}
+.st{display:flex;gap:6px;align-items:baseline} .st b{width:3.2em;color:var(--acc);font-weight:600} .st i{font-style:normal;color:var(--mut);font-size:11px;margin-left:auto}
+.histc{margin:0 10px 10px}
+.histc summary{font-size:14px;color:var(--acc)}
+#hist{list-style:none;margin:6px 0 0;padding:0}
+#hist li{display:flex;gap:6px;margin:4px 0} #hist li.now .hrow{border-color:var(--acc)}
+.hrow{flex:1;display:flex;justify-content:space-between;border:1px solid var(--line);background:#fff;border-radius:10px;padding:8px 10px;font-size:14px}
+.hs{color:var(--mut)}
+.fav{border:none;background:none;font-size:20px;width:44px;color:#c9a227}
+.note{font-size:12px;color:var(--mut);margin:0 16px}
+.bar{position:fixed;left:0;right:0;bottom:0;display:flex;gap:8px;padding:10px 10px calc(10px + env(safe-area-inset-bottom));background:#fffdf9ee;border-top:1px solid var(--line);backdrop-filter:blur(6px)}
+.bar button{flex:1;height:52px;border-radius:14px;border:none;font-size:16px;font-weight:700}
+.pri{background:var(--acc);color:#fff} .sec{background:#efe4f3;color:var(--acc);font-size:14px!important}
+#toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#3b2a4aee;color:#fff;padding:8px 16px;border-radius:20px;font-size:14px;opacity:0;transition:.3s;pointer-events:none}
+#toast.show{opacity:1}
+@media(min-width:760px){main{max-width:720px;margin:auto}.histc,.note{max-width:700px;margin-left:auto;margin-right:auto}}
