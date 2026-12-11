@@ -221,6 +221,47 @@
     }).join('');
   }
 
+  // ---------- ボスに送る（2026-12-13〜）----------
+  // My Drive 直下の「キャラシートの注文」フォルダに 注文_時刻.json を置く。
+  // PC の 音声作品\_しくみ\chara_order_watch.py が拾って、ボスが白あん用のシートを作り、muse.ai で知らせる
+  // ログインとドライブへの出し入れは drive.js（2026-12-12〜 声えらび・進み具合と共通）
+  const ORDER_DIR = 'キャラシートの注文';
+  const gfetch = (url, opt) => GDrive.gfetch(url, opt);
+  async function orderFolder() {
+    let id = localStorage.getItem('cg_orderDir');
+    if (id) return id;
+    const q = encodeURIComponent(`name='${ORDER_DIR}' and mimeType='application/vnd.google-apps.folder' and 'root' in parents and trashed=false`);
+    let r = await gfetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id)&pageSize=1`);
+    id = r.ok ? (await r.json()).files[0]?.id : null;
+    if (!id) {
+      r = await gfetch('https://www.googleapis.com/drive/v3/files?fields=id', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: ORDER_DIR, mimeType: 'application/vnd.google-apps.folder' }) });
+      if (!r.ok) throw new Error('フォルダを作れない ' + r.status);
+      id = (await r.json()).id;
+    }
+    localStorage.setItem('cg_orderDir', id); return id;
+  }
+  async function sendBoss() {
+    const btn = $('#send');
+    if (!confirm('この組み合わせをボスに送るよ。\nボスがシートにして、白あんに知らせるね。')) return;
+    btn.disabled = true; const label = btn.textContent; btn.textContent = '送っているところ…';
+    try {
+      const dir = await orderFolder();
+      const name = `注文_${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
+      const job = { code: encode(), at: new Date().toISOString(), text: exportText() };
+      const b = 'cg' + Math.random().toString(36).slice(2);
+      const body = `--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name, parents: [dir] })}\r\n` +
+                   `--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(job)}\r\n--${b}--`;
+      const r = await gfetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id', { method: 'POST',
+        headers: { 'Content-Type': 'multipart/related; boundary=' + b }, body });
+      if (r.status === 404) localStorage.removeItem('cg_orderDir');
+      if (!r.ok) throw new Error('ドライブ ' + r.status);
+      const sent = JSON.parse(localStorage.getItem('cg_sent') || '[]'); sent.push(encode()); localStorage.setItem('cg_sent', JSON.stringify(sent.slice(-50)));
+      toast('ボスに送ったよ。できたらスマホに知らせるね');
+    } catch (err) { alert('送れなかった：' + err.message); }
+    finally { btn.disabled = false; btn.textContent = label; }
+  }
+
   function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 2200); }
 
   // ---------- 操作 ----------
@@ -230,6 +271,7 @@
     else if (b.dataset.roll) { const r = b.dataset.roll; roll(r); if (r === 'neck') st.openNeck = true; pushHist(); save(); render(); document.getElementById('c-' + r).scrollIntoView({ behavior: 'smooth' }); }
     else if (b.dataset.lock) { const r = b.dataset.lock; st.lock[r] = !st.lock[r]; if (r === 'neck') st.openNeck = true; save(); render(); }
     else if (b.id === 'copy') copyOut();
+    else if (b.id === 'send') sendBoss();
     else if (b.id === 'share') shareOut();
     else if (b.dataset.h) { const x = hist()[+b.dataset.h], a = decode(x.code); [st.heroine, st.partner, st.neck] = a; save(); render(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
     else if (b.dataset.f) { const H = hist(); H[+b.dataset.f].fav = !H[+b.dataset.f].fav; localStorage.setItem('cg_hist', JSON.stringify(H)); renderHist(); }

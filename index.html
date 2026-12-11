@@ -14,20 +14,50 @@
 <body>
 <header>
   <h1>キャラシート・ガチャ</h1>
-  <label class="sw"><input type="checkbox" id="hideStars"> 星の言葉をかくす（白あんの見え方）</label>
+  <label class="sw" id="starSw"><input type="checkbox" id="hideStars"> 星の言葉をかくす（白あんの見え方）</label>
+  <nav class="tabs" role="tablist">
+    <button role="tab" data-tab="gacha">🎲 ガチャ</button>
+    <button role="tab" data-tab="voice">🎧 声えらび<span class="badge" id="vBadge" hidden></span></button>
+    <button role="tab" data-tab="prog">📈 進み具合</button>
+  </nav>
 </header>
-<main id="out"></main>
-<section class="card histc">
-  <details><summary>回したきろく（★で残す）</summary><ul id="hist"></ul></details>
-</section>
-<p class="note">ふたりのシートは白あんに。✉ ネック役は封筒として別のファイルで渡す。星座のことは白あんには伝えない。</p>
-<nav class="bar">
-  <button id="copy" class="sec">ボスに渡す文をコピー</button>
-  <button id="rollAll" class="pri">🎲 ガチャを回す</button>
-</nav>
+<button id="alert" class="alert" hidden></button>
+
+<div id="v-gacha" class="view">
+  <main id="out"></main>
+  <section class="card histc">
+    <details><summary>回したきろく（★で残す）</summary><ul id="hist"></ul></details>
+  </section>
+  <p class="note">ふたりのシートは白あんに。✉ ネック役は封筒として別のファイルで渡す。星座のことは白あんには伝えない。</p>
+  <nav class="bar">
+    <button id="copy" class="sec mini" title="ボスに渡す文をコピー">📋</button>
+    <button id="send" class="sec">📨 ボスに送る</button>
+    <button id="rollAll" class="pri">🎲 ガチャを回す</button>
+  </nav>
+</div>
+
+<div id="v-voice" class="view" hidden>
+  <main>
+    <p class="vsum" id="vSum">読みこみ中…</p>
+    <div class="wtabs" id="vWorks"></div>
+    <div id="vTodo"></div>
+    <details class="vdone" id="vDoneBox" hidden><summary id="vDoneSum">見終わった役</summary><div id="vDone"></div></details>
+    <p class="note">候補の声はボスがドライブに置く。えらんだ答えは My Drive の「声のえらび帳の返事」に置かれて、ボスに届くよ。</p>
+  </main>
+</div>
+
+<div id="v-prog" class="view" hidden>
+  <main>
+    <p class="vsum" id="pSum">読みこみ中…</p>
+    <div id="pList"></div>
+  </main>
+</div>
+
 <div id="toast"></div>
 <script src="chart.js"></script>
 <script src="dict.js"></script>
+<script src="drive.js"></script>
 <script src="app.js"></script>
+<script src="voice.js"></script>
 </body>
 </html>
