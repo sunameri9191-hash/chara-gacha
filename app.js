@@ -59,7 +59,7 @@
     add('愛の示し方', EL.show[sg(c, 'venus') % 4], tag(c, 'venus', false));
     add('安心のしかた', EL.want[sg(c, 'moon') % 4], tag(c, 'moon', false));
     add('怒り方', S[sg(c, 'mars')].anger, tag(c, 'mars'));
-    add('惹かれやすい人', S[dsc].attract, `DSC ${SIGNS[dsc]}`);
+    add('惹かれやすい人', S[(dsc + 6) % 12].attract, `DSC ${SIGNS[dsc]}`);
     add('いちばん怖いこと', S[sg(c, 'moon')].fear, tag(c, 'moon'));
     add('弱いところ', SAT_H[c.pos.saturn.house], tag(c, 'saturn'));
     add('幸せのかたち', S[sg(c, 'moon')].happy, tag(c, 'moon'));
