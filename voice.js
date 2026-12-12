@@ -12,7 +12,19 @@
   const LABEL = { pending: '確認待ち', ok: '決まり', fix: '直してほしい', botsu: 'ぜんぶボツ' };
 
   let roles = [], replies = {}, sounds = null, wtab = ls.get('cg_wtab', ''), loading = false, loaded = false;
-  const openFix = new Map(), drafts = ls.get('cg_drafts', {}), shotFiles = {};
+  const openFix = new Map(), drafts = ls.get('cg_drafts', {}), shotFiles = {}, refs = ls.get('cg_refs', {});
+  // 「直して」のお手本（旧えらび帳と同じ）：どの候補の声に寄せるか ＋ どのセリフのときの声か
+  const linesOf = r => { const n = String(r.note || ''); const m = n.match(/読んでいるセリフ：(.*)/);
+    return m ? m[1].split(' ／ ').map(t => t.trim()).filter(Boolean) : n.split('\n').map(t => t.trim()).filter(t => t.startsWith('・')).map(t => t.slice(1).trim()); };
+  const refText = f => f && f.key ? `お手本：${f.key}${f.line ? ` の ${f.line}本目` : ''}${f.text ? `「${f.text}」` : ''}` : '';
+  function refBox(r) {
+    const cs = r.candidates || [], lines = linesOf(r), f = refs[r.id] || {}, id = esc(r.id);
+    if (!cs.length) return '';
+    return `<div class="refbox"><span class="lbl">お手本にしたい声（えらぶと、その声に寄せて作り直すよ）</span>
+      <div class="vrow">${cs.map(c => `<button class="opt" data-act="refk" data-id="${id}" data-k="${esc(c.key)}" aria-pressed="${f.key === c.key}">${esc(c.key)}</button>`).join('')}</div>
+      ${f.key && lines.length ? `<span class="hint">どのセリフのときの声？（えらばないと全部のセリフ）</span><div class="vcol">${lines.map((t, i) => `<button class="opt line" data-act="refl" data-id="${id}" data-l="${i + 1}" aria-pressed="${f.line === i + 1}">${i + 1}本目　${esc(t)}</button>`).join('')}</div>` : ''}
+      ${f.key ? `<div class="vrow"><button class="mini" data-act="refclear" data-id="${id}">お手本をえらばない</button></div>` : ''}</div>`;
+  }
   const blobs = new Map();
 
   function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 2200); }
@@ -92,14 +104,18 @@
 
   // ---------- 声えらびの描画 ----------
   function candHtml(r) {
-    const s = state(r);
-    return '<div class="cands">' + (r.candidates || []).map(c => {
+    const s = state(r), all = r.candidates || [], f = s.ref;
+    const folded = s.status === 'fix' && f && f.key && !openFix.has(r.id) && all.some(c => c.key === f.key);
+    if (folded) return list(all.filter(c => c.key === f.key)) +
+      `<details class="old"><summary>えらばなかった候補（${all.length - 1}）</summary>${list(all.filter(c => c.key !== f.key))}</details>`;
+    return list(all);
+    function list(cs) { return '<div class="cands">' + cs.map(c => {
       const on = s.status === 'ok' && s.chosen === c.key, k = esc(r.id + '|' + c.key);
       return `<div class="cand${on ? ' picked' : ''}"><div class="lab"><b>${esc(c.key)}　${esc(c.label || '')}</b>
         <button class="pick${on ? ' on' : ''}" data-act="pick" data-id="${esc(r.id)}" data-k="${esc(c.key)}">${on ? '✓ これに決めた' : 'これにする'}</button></div>
         ${c.caption ? `<small>${esc(c.caption)}</small>` : ''}
         <div class="play" data-play="${k}"><button class="mini" data-act="play" data-id="${esc(r.id)}" data-k="${esc(c.key)}">▶ 聞く</button></div></div>`;
-    }).join('') + '</div>';
+    }).join('') + '</div>'; }
   }
   function roleCard(r) {
     const s = state(r), st = s.status || 'pending', id = esc(r.id);
@@ -107,11 +123,13 @@
     if (openFix.has(r.id)) {
       const bo = openFix.get(r.id) === 'botsu', n = (shotFiles[r.id] || []).length;
       act = `<label class="lbl" for="t-${id}">${bo ? 'ぜんぶボツ。どう作り直してほしい？（空でも送れる）' : '直してほしいところ（声の高さ・年齢・話し方など）'}</label>
+        ${bo ? '' : refBox(r)}
         <textarea id="t-${id}" data-id="${id}" placeholder="${bo ? '例：ぜんぶ若すぎる。40代くらいの落ち着いた低い声で' : '例：2A がいちばん近い。もう少し低く'}">${esc(drafts[r.id] ?? s.feedback ?? '')}</textarea>
         <div class="vrow"><label class="addshot">📷 スクショ${n ? `（${n}枚）` : ''}<input class="vh" type="file" accept="image/*" multiple data-shot="${id}"></label>
         <button class="send" data-act="send" data-id="${id}">${bo ? 'ボツで送る' : '送る'}</button><button class="mini" data-act="cancel" data-id="${id}">やめる</button></div>`;
     } else {
-      act = ((st === 'fix' || st === 'botsu') && s.feedback ? `<p class="fb">${esc(s.feedback)}</p>` : '') +
+      act = (st === 'fix' && s.ref && s.ref.key ? `<p class="refnow">${esc(refText(s.ref))}</p>` : '') +
+        ((st === 'fix' || st === 'botsu') && s.feedback ? `<p class="fb">${esc(s.feedback)}</p>` : '') +
         `<div class="vrow"><button class="no" data-act="botsu" data-id="${id}">${st === 'botsu' ? 'ボツの注文を書き直す' : 'ぜんぶボツ'}</button>
          <button class="fix" data-act="fix" data-id="${id}">${st === 'fix' ? '書き直す' : '直してほしい'}</button>
          ${st !== 'pending' ? `<button class="mini" data-act="reopen" data-id="${id}">確認待ちにもどす</button>` : ''}</div>`;
@@ -191,19 +209,28 @@
     if (act === 'play') { play(id, b.dataset.k, b.closest('.play')); return; }
     if (act === 'fix' || act === 'botsu') { openFix.set(id, act); renderVoice(); $('#t-' + id)?.focus(); return; }
     if (act === 'cancel') { openFix.delete(id); delete shotFiles[id]; renderVoice(); return; }
+    if (act === 'refk' || act === 'refl' || act === 'refclear') {
+      const t = $('#t-' + id); if (t) { drafts[id] = t.value; ls.set('cg_drafts', drafts); }
+      const cur = refs[id] || {};
+      if (act === 'refk') refs[id] = cur.key === b.dataset.k ? cur : { key: b.dataset.k };
+      if (act === 'refl') { const n = +b.dataset.l, r0 = roles.find(x => x.id === id); refs[id] = { ...cur, line: cur.line === n ? 0 : n, text: cur.line === n ? '' : (linesOf(r0)[n - 1] || '') }; }
+      if (act === 'refclear') delete refs[id];
+      ls.set('cg_refs', refs); renderVoice(); return;
+    }
     let patch;
-    if (act === 'pick') patch = { status: 'ok', chosen: b.dataset.k, feedback: '' };
-    if (act === 'reopen') patch = { status: 'pending', chosen: '', feedback: '' };
+    if (act === 'pick') patch = { status: 'ok', chosen: b.dataset.k, feedback: '', ref: null };
+    if (act === 'reopen') patch = { status: 'pending', chosen: '', feedback: '', ref: null };
     if (act === 'send') {
       const text = ($('#t-' + id).value || '').trim(), mode = openFix.get(id) === 'botsu' ? 'botsu' : 'fix';
-      if (mode === 'fix' && !text && !(shotFiles[id] || []).length) { const er = $('#e-' + id); er.hidden = false; er.textContent = '直してほしいところを書くか、スクショを付けてから送ってね。'; return; }
-      patch = { status: mode, chosen: '', feedback: text };
+      const f = refs[id], ref = mode === 'fix' && f && f.key ? { key: f.key, line: f.line || 0, text: f.text || '' } : null;
+      if (mode === 'fix' && !text && !ref && !(shotFiles[id] || []).length) { const er = $('#e-' + id); er.hidden = false; er.textContent = '直してほしいところを書くか、お手本の声をえらぶか、スクショを付けてから送ってね。'; return; }
+      patch = { status: mode, chosen: '', feedback: text, ref };
     }
     if (!patch) return;
     b.disabled = true; const label = b.textContent; b.textContent = '送ってるよ…';
     try {
       await answer(id, patch);
-      openFix.delete(id); delete drafts[id]; ls.set('cg_drafts', drafts); delete shotFiles[id];
+      openFix.delete(id); delete drafts[id]; ls.set('cg_drafts', drafts); delete shotFiles[id]; delete refs[id]; ls.set('cg_refs', refs);
       toast(act === 'reopen' ? '確認待ちにもどしたよ' : 'ボスに届けたよ');
       renderVoice(); banner();
     } catch (err) {

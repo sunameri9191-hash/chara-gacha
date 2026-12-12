@@ -119,3 +119,13 @@ textarea{width:100%;min-height:90px;font:inherit;font-size:15px;border:1px solid
 .wishc textarea{width:100%;box-sizing:border-box;border:1px solid #ddd;border-radius:10px;padding:8px 10px;font:inherit;font-size:15px;resize:vertical}
 .wishc textarea:focus{outline:2px solid #2a9d9c;border-color:transparent}
 .wishc small{color:#888;font-size:12px}
+
+/* 直しのお手本（2026-12-12 旧えらび帳から） */
+.refbox{display:flex;flex-direction:column;gap:6px;padding:8px 10px;border:1px solid var(--line);border-radius:12px;margin:6px 0}
+.refbox .hint{font-size:12px;color:var(--mut)}
+.vcol{display:flex;flex-direction:column;gap:6px}
+button.opt{min-height:40px;padding:6px 12px;background:transparent;border:1px solid var(--line);border-radius:10px;font:inherit;font-weight:700;color:inherit;cursor:pointer}
+button.opt[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#fff}
+button.opt.line{text-align:left;font-weight:400;width:100%}
+.refnow{font-size:13px;background:#eef8f6;border-left:3px solid var(--acc);padding:4px 8px;margin:6px 0}
+details.old{margin-top:6px}details.old summary{font-size:13px;color:var(--mut);cursor:pointer}details.old .cands{opacity:.85;margin-top:6px}
