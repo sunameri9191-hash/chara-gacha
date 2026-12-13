@@ -108,5 +108,5 @@ window.GDrive = (function () {
     return (await r.json()).id;
   }
 
-  return { login, saved, forget, gfetch, json, list, child, byPath, media, myFolder, upload, ls };
+  return { login, saved, forget, gfetch, json, list, child, byPath, root, media, myFolder, upload, ls };
 })();

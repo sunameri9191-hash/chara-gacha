@@ -239,34 +239,131 @@
     }
   });
 
-  // ---------- 進み具合 ----------
-  const STAGES = ['注文', 'シート', '知らせた', '台本', '査読', '査読おわり', '音声', 'YouTube'];
-  const stageOf = s => s.startsWith('査読') && s !== '査読おわり' ? '査読' : s;
-  let progLoaded = false;
+  // ---------- 進み具合（2026-12-13 見せ方を直した：状態・％バー・段のステッパー・章の数） ----------
+  // ナソ用の段：注文 → 台本 → 査読 → 声えらび → 音声（ワサビの場面＝Grok → 全章つなぐ）→ 完成。YouTube 版は別の段で見せる
+  const STEPS6 = [
+    { k: '注文', of: ['注文', 'シート', '知らせた'], done: ['知らせた'], w: 8 },
+    { k: '台本', of: ['台本'], done: ['台本'], w: 12 },
+    { k: '査読', of: ['査読おわり'], done: ['査読おわり'], w: 12, re: /^査読\d/ },
+    { k: '声えらび', of: ['取り込み', '声の計画', '声えらび', '声きまり'], done: ['声きまり'], w: 18 },
+    { k: '音声', of: ['音声の順番待ち', '音声', 'グロック'], done: ['完成'], w: 50 },
+    { k: '完成', of: ['完成'], done: ['完成'], w: 0 },
+  ];
+  const stepIdx = s => STEPS6.findIndex(x => x.of.includes(s) || (x.re && x.re.test(s)));
+  const chapCount = {};   // 作品フォルダ名 → {naso, yt}（ドライブの mp3 の数）
+  let progLoaded = false, progData = null;
   async function loadProg(force) {
     if (!GDrive.saved()) { $('#pSum').innerHTML = '<button class="mini login" data-act="login">🔑 Google でログイン</button>'; $('#pList').innerHTML = ''; return; }
     if (progLoaded && !force) return;
     $('#pSum').textContent = '読みこみ中…';
     try {
       const f = await GDrive.byPath(PROG);
-      const d = f ? await GDrive.media(f.id) : { items: [] };
-      renderProg(d); progLoaded = true;
+      progData = f ? await GDrive.media(f.id) : { items: [] };
+      renderProg(progData); progLoaded = true;
+      countChapters(progData).then(ch => { if (ch) renderProg(progData); }).catch(() => { });
     } catch (e) { $('#pSum').textContent = '読みこめなかった：' + e.message; }
   }
+  // 白あん側の名前（28北の…）→ ボス側の作品フォルダ名（37北の…）。取り込みの記録があればそれ、無ければ題名で合わせる
+  let rootNames = null;
+  function dstOf(x) {
+    const t = x.steps.filter(s => s.step === '取り込み').at(-1);
+    const m = t && /^(.+?) に/.exec(t.note || '');
+    if (m) return m[1];
+    const bare = String(x.work || '').replace(/^\d+/, '');
+    return (bare && rootNames?.find(n => n.replace(/^\d+/, '') === bare)) || '';
+  }
+  async function countChapters(d) {
+    if (!rootNames) rootNames = (await GDrive.list(await GDrive.root(), " and mimeType='application/vnd.google-apps.folder'")).map(f => f.name);
+    let changed = false;
+    for (const x of d.items || []) {
+      const dst = dstOf(x); if (!dst) continue;
+      const has = s => x.steps.some(y => y.step === s);
+      if (!has('声きまり') && !has('音声') && !has('完成')) continue;
+      if (has('完成') && has('YouTube版の音声') && chapCount[dst]) continue;
+      const n = async p => { const f = await GDrive.byPath(p); return f ? (await GDrive.list(f.id, " and name contains '.mp3'")).length : 0; };
+      const c = { naso: await n(dst + '/mp3'), yt: await n('YouTube版/' + dst + '/mp3') };
+      if (JSON.stringify(c) !== JSON.stringify(chapCount[dst])) { chapCount[dst] = c; changed = true; }
+    }
+    return changed;
+  }
+  // 1つの作品の様子をまとめる
+  function stateOf(x) {
+    const has = s => x.steps.some(y => y.step === s);
+    const lastOf = s => x.steps.filter(y => y.step === s).at(-1);
+    const dst = dstOf(x);
+    const m = /ナソ用(\d+)章・YouTube用(\d+)章/.exec(lastOf('台本')?.note || '');
+    const total = m ? +m[1] : 0, totalYt = m ? +m[2] : 0;
+    const ch = chapCount[dst] || null;
+    // ナソ用がどこまで来たか
+    let cur = 0;
+    for (const s of x.steps) { const i = stepIdx(s.step); if (i > cur) cur = i; }
+    const nRev = x.steps.filter(s => /^査読\d/.test(s.step)).length;
+    const doneSet = STEPS6.map((st, i) => i < cur || st.done.some(has));
+    const naso = has('完成'), yt = has('YouTube版の音声');
+    const wasabi = has('グロック');
+    // 音声の章：ドライブの mp3 の数（無ければメモの「12章のうち7章」から）
+    let made = ch ? Math.min(ch.naso, total || ch.naso) : null;
+    const memo = [...x.steps].reverse().find(s => /(\d+)章のうち(\d+)章/.test(s.note || ''));
+    if (made == null && memo) made = +/(\d+)章のうち(\d+)章/.exec(memo.note)[2];
+    // ％：済んだ段の重み＋いまの段の途中ぶん
+    let pct = 0;
+    STEPS6.forEach((st, i) => {
+      if (doneSet[i]) pct += st.w;
+      else if (i === cur) {
+        if (st.k === '査読') pct += st.w * Math.min(nRev, 2) / 3;
+        else if (st.k === '声えらび') pct += st.w * (has('声えらび') ? .5 : has('声の計画') ? .3 : .1);
+        else if (st.k === '音声') pct += st.w * (total && made != null ? Math.min(made / total, 1) * .9 : has('音声') ? .5 : 0);
+      }
+    });
+    pct = naso ? 100 : Math.min(99, Math.round(pct));
+    // いまの状態（ひとことで）
+    const last = x.steps.at(-1);
+    const stopped = last.step === '止めた';
+    const ytWait = /朝4時/.test(lastOf('音声の順番待ち')?.note || '') || totalYt > 0;
+    let label, cls;
+    if (stopped) { label = '⚠ 止まってる'; cls = 'stop'; }
+    else if (naso && yt) { label = '✅ ぜんぶ完成（ナソ用・YouTube 版）'; cls = 'all'; }
+    else if (naso) { label = ytWait ? '🎧 ナソ用完成・YouTube 版は朝4時待ち' : '🎧 ナソ用完成'; cls = 'naso'; }
+    else if (cur === 4) { label = wasabi ? '🎙 音声づくり中（ワサビの場面を Grok に頼んでる）' : has('音声') ? '🎙 音声づくり中' : '⏳ 音声の順番待ち'; cls = 'run'; }
+    else if (cur === 3) { label = has('声きまり') ? '⏳ 音声の順番待ち' : has('声えらび') ? '🎧 ナソの声えらび待ち' : '🗣 声の候補をつくってる'; cls = has('声えらび') && !has('声きまり') ? 'you' : 'run'; }
+    else if (cur === 2) { label = has('査読おわり') ? '📥 取り込み待ち' : `📝 査読中（${nRev}回目の直し）`; cls = 'run'; }
+    else if (cur === 1) { label = '📝 査読待ち'; cls = 'run'; }
+    else { label = has('知らせた') ? '✍ 白あんが台本を書いてる' : '📄 シートをつくってる'; cls = 'run'; }
+    return { dst, total, totalYt, ch, made, cur, doneSet, nRev, naso, yt, wasabi, pct, label, cls, stopped, last, ytWait, jacket: has('ジャケット') };
+  }
+  const bar = (p, cls = '') => `<div class="pbar ${cls}"><i style="width:${Math.max(0, Math.min(100, p))}%"></i></div>`;
   function renderProg(d) {
     const items = (d.items || []).filter(x => x.steps?.length)
       .sort((a, b) => String(b.steps.at(-1).at).localeCompare(String(a.steps.at(-1).at)));
-    $('#pSum').innerHTML = items.length ? `${items.length}作品。いちばん最近動いたものが上 <button class="mini" data-act="preload">↻</button>`
-      : `まだ記録がないよ。キャラシートを注文すると、ここに出てくる <button class="mini" data-act="preload">↻</button>`;
-    $('#pList').innerHTML = items.map(x => {
-      const reached = new Set(x.steps.map(s => stageOf(s.step)));
-      const last = x.steps.at(-1), nRev = x.steps.filter(s => /^査読\d/.test(s.step)).length;
-      const track = STAGES.map(s => `<li class="${reached.has(s) ? 'on' : ''}${stageOf(last.step) === s ? ' now' : ''}">${s === '査読' && nRev ? `査読${nRev}` : s}</li>`).join('');
-      return `<article class="card pcard"><div class="vtop"><b>${esc(x.work || 'まだ台本前')}</b><span class="work">${esc(x.sheet || '')}</span></div>
-        <ol class="track">${track}</ol>
-        <p class="plast">いま：<b>${esc(last.step)}</b>　<small>${esc(last.at)}</small>${last.note ? `<br><small>${esc(last.note)}</small>` : ''}</p>
-        <details><summary>これまでの記録（${x.steps.length}）</summary><ul class="plog">${x.steps.slice().reverse().map(s =>
-          `<li><small>${esc(s.at)}</small> ${esc(s.step)}${s.note ? ` <small>${esc(s.note)}</small>` : ''}</li>`).join('')}</ul></details></article>`;
+    const ss = items.map(stateOf);
+    const nAll = ss.filter(s => s.naso && s.yt).length, nNaso = ss.filter(s => s.naso && !s.yt).length, nRun = ss.length - nAll - nNaso;
+    const re = ' <button class="mini" data-act="preload">↻</button>';
+    $('#pSum').innerHTML = items.length ? `${items.length}作品：<b>つくってる ${nRun}</b>・ナソ用完成 ${nNaso + nAll}・YouTube 版まで ${nAll}${re}`
+      : `まだ記録がないよ。キャラシートを注文すると、ここに出てくる${re}`;
+    $('#pList').innerHTML = items.map((x, k) => {
+      const s = ss[k];
+      const name = s.dst || x.work || 'まだ台本前';
+      const sub = [s.dst && x.work && x.work !== s.dst ? `白あん側 ${x.work.match(/^\d+/)?.[0] || ''}` : '', x.sheet].filter(Boolean).join('・');
+      const stepper = STEPS6.map((st, i) => {
+        const c = s.doneSet[i] ? 'ok' : (i === s.cur && !s.naso ? 'now' : '');
+        const lab = st.k === '査読' && s.nRev && !s.doneSet[i] ? `査読${s.nRev}` : st.k;
+        return `<li class="${c}"><span></span><em>${lab}</em></li>`;
+      }).join('');
+      // 音声の行（ナソ用）
+      const t = s.total || (s.ch ? s.ch.naso : 0);
+      const madeTxt = s.naso ? `${t || '全'}/${t || '全'}章` : s.made != null && t ? `${s.made}/${t}章` : '';
+      const audio = s.cur >= 4 || s.naso ? `<div class="prow"><span class="pk">ナソ用の音声</span>${bar(s.naso ? 100 : t && s.made != null ? s.made / t * 100 : 0, s.naso ? 'ok' : '')}<span class="pv">${madeTxt || (s.naso ? '完成' : '…')}</span></div>
+        <div class="pmini"><span class="${s.wasabi || s.naso ? 'ok' : ''}">${s.naso ? '✓' : s.wasabi ? '…' : '○'} ワサビの場面（Grok）</span><span class="${s.naso ? 'ok' : ''}">${s.naso ? '✓' : '○'} 全章つなぐ</span><span class="${s.jacket ? 'ok' : ''}">${s.jacket ? '✓' : '○'} ジャケット</span></div>` : '';
+      const ytn = s.ch ? s.ch.yt : null, tyt = s.totalYt;
+      const ytRow = s.cur >= 4 || s.naso ? `<div class="prow"><span class="pk">YouTube 版</span>${bar(s.yt ? 100 : tyt && ytn ? ytn / tyt * 100 : 0, s.yt ? 'ok' : 'yt')}<span class="pv">${s.yt ? '完成' : tyt && ytn ? `${ytn}/${tyt}章` : s.ytWait ? '朝4時に作る' : '—'}</span></div>` : '';
+      return `<article class="card pcard ${s.cls}"><div class="vtop"><b>${esc(name)}</b><span class="work">${esc(sub)}</span></div>
+        <div class="pstate"><span class="pbadge">${esc(s.label)}</span><span class="ppct">${s.pct}<small>%</small></span></div>
+        ${bar(s.pct, s.naso ? 'ok big' : 'big')}
+        <ol class="stepper">${stepper}</ol>
+        ${audio}${ytRow}
+        ${s.stopped ? `<p class="plast err">止まった理由：${esc(s.last.note)}</p>` : ''}
+        <details><summary>最後の記録：${esc(s.last.step)}（${esc(s.last.at.slice(5))}）・これまで ${x.steps.length}件</summary><ul class="plog">${x.steps.slice().reverse().map(y =>
+          `<li><small>${esc(y.at)}</small> ${esc(y.step)}${y.note ? ` <small>${esc(y.note)}</small>` : ''}</li>`).join('')}</ul></details></article>`;
     }).join('');
   }
 
