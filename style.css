@@ -179,3 +179,9 @@ details.old{margin-top:6px}details.old summary{font-size:13px;color:var(--mut);c
 .gbook{border-top:1px solid var(--line);padding:6px 2px;font-size:14px}
 .tabs button{font-size:12px;padding-left:2px;padding-right:2px;white-space:nowrap;letter-spacing:-.02em}
 .play button[data-gact=gplay]{width:100%;height:44px;background:var(--acc);border-color:var(--acc);color:#fff;font-weight:700}
+/* 2026-12-15 ジャケットの段：音声ができてジャケットがまだの作品を目立たせる */
+.stepper li{font-size:10.5px} .stepper em{letter-spacing:-.3px}
+.pcard.jk{border-left-color:#e0457b}
+.jk .pbadge{background:#ffe3ee;color:#c0245f;font-weight:700} .jk .ppct{color:#c0245f}
+.stepper li.now.jk span{border-color:#e0457b;box-shadow:0 0 0 4px #e0457b33} .stepper li.now.jk{color:#c0245f}
+.pmini .jkwarn,.jkwarn{color:#c0245f;font-weight:700}
