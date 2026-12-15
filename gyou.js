@@ -15,6 +15,7 @@ window.Gyou = (function () {
   const picked = ls.get('cg_gyouPicked', {}); // えらんで送ったもの（id → key）
   const blobs = new Map();
   let caseIds = null;
+  let temoto, own = null;   // 手もと.json（Irodori の画面で作った音の一覧）・えらんだナソの音
   const toast = m => { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 2200); };
   const local = () => { const d = new Date(Date.now() - new Date().getTimezoneOffset() * 6e4); return d.toISOString().replace('T', ' ').slice(0, 19); };
   const stamp = () => new Date().toISOString().replace(/[-:]/g, '').slice(0, 15);
@@ -98,9 +99,65 @@ window.Gyou = (function () {
       h += `<li class="gedit"><span class="lbl">文言（直さなくてもいい。声だけ作り直すこともできるよ）</span>
         <textarea data-gedit="${l.i}" rows="3">${esc(ls.get('cg_gyouDraft', {})[`${key()}_${sel.ch}_${l.i}`] ?? l.t)}</textarea>
         <small class="vnote">読みがあやしい字は（ひらがな）を添えると読みやすいよ。例：静謐（せいひつ）</small>
-        <div class="vrow"><button class="send" data-gact="make" data-i="${l.i}">🎙 作り直す（案を3つ）</button><button class="mini" data-gact="close">やめる</button></div></li>`;
+        <div class="vrow"><button class="send" data-gact="make" data-i="${l.i}">🎙 作り直す（案を3つ）</button><button class="mini" data-gact="close">やめる</button></div>
+        ${ownBox(l.i)}</li>`;
     }
     return h;
+  }
+  // ナソの音で差し替える（2026-12-15）：Irodori の画面で作った音（PC が一覧を出す）か、手もとのファイル
+  function ownBox(i) {
+    const o = own && own.i === i && own.key === key() + '_' + sel.ch ? own : null;
+    let list;
+    if (temoto === undefined) list = '<small class="vnote">一覧を読みこみ中…</small>';
+    else if (!temoto?.files?.length) list = '<small class="vnote">まだ Irodori の画面で作った音がないよ</small>';
+    else list = `<div class="olist">${temoto.files.map(f => `<div class="orow${o?.kind === 'temoto' && o.name === f.name ? ' on' : ''}">
+        <button class="mini" data-gact="oplay" data-n="${esc(f.name)}">▶</button>
+        <button class="oname" data-gact="osel" data-i="${i}" data-n="${esc(f.name)}"><b>${esc(f.at)}</b> <small>${esc(f.name.replace(/\.wav$/, ''))}・${f.sec}秒</small></button></div>
+        <div class="play" data-oplay="${esc(f.name)}"></div>`).join('')}</div>`;
+    const chosen = o ? (o.kind === 'temoto' ? `${o.at}（${o.name}）` : `${o.name}（${Math.round(o.file.size / 1024)}KB）`) : '';
+    return `<div class="obox"><span class="lbl">🎤 自分で作った音にする</span>
+      <small class="vnote">Irodori の画面で作った音（新しい順）から選ぶか、ファイルを選んでね。上の文言も、作った音に合わせておくと台本も同じに直るよ。</small>
+      ${list}
+      <label class="mini ofile">📁 ファイルを選ぶ<input type="file" accept="audio/*,.wav,.mp3,.m4a,.ogg,.flac" data-ofile="${i}" hidden></label>
+      ${o ? `<p class="breply">えらんだ音：${esc(chosen)}</p>
+      <div class="vrow"><button class="send" data-gact="own" data-i="${i}">🎧 この音で差し替える（いまの声と聞きくらべへ）</button></div>` : ''}</div>`;
+  }
+  async function loadTemoto() {
+    try { temoto = await readJson(DIR + '/手もと.json'); } catch { temoto = null; }
+    render();
+  }
+  async function playTemoto(name, box) {
+    box.innerHTML = '<small>取ってきてるよ…</small>';
+    try {
+      let url = blobs.get('t_' + name);
+      if (!url) {
+        const f = await GDrive.byPath(`${DIR}/手もと/${name.replace(/\.wav$/i, '')}.mp3`);
+        if (!f) throw new Error('試聴の音がまだドライブに届いていない。少し待ってね');
+        url = URL.createObjectURL(await GDrive.media(f.id, 'blob')); blobs.set('t_' + name, url);
+      }
+      box.innerHTML = `<audio controls src="${url}"></audio>`;
+      box.querySelector('audio').play().catch(() => { });
+    } catch (e) { box.innerHTML = `<small class="err">${esc(e.message)}</small>`; }
+  }
+  async function sendOwn(i) {
+    const l = details[key()].chs[String(sel.ch)].find(x => x.i === i);
+    const text = (document.querySelector(`[data-gedit="${i}"]`)?.value || '').replace(/\s*\n\s*/g, '').trim();
+    if (!text) { toast('文言が空っぽだよ'); return; }
+    const id = stamp() + '_' + Math.random().toString(36).slice(2, 6);
+    const dir = await GDrive.myFolder(REQ_DIR, 'cg_gyouDir');
+    let src;
+    if (own.kind === 'up') {
+      const ext = (own.name.match(/\.(wav|mp3|m4a|ogg|flac|aac|webm)$/i)?.[1] || 'wav').toLowerCase();
+      const name = `自作_${id}.${ext}`;
+      await GDrive.upload(dir, name, own.file, own.file.type || 'application/octet-stream');
+      src = { kind: 'up', name, orig: own.name };
+    } else src = { kind: 'temoto', name: own.name };
+    const body = { id, ver: sel.ver, work: sel.work, ch: sel.ch, i, role: l.r, text_old: l.t, text, src, at: local() };
+    await GDrive.upload(dir, `頼み_${id}.json`, JSON.stringify(body, null, 1));
+    sent[id] = body; ls.set('cg_gyouSent', sent);
+    const dr = ls.get('cg_gyouDraft', {}); delete dr[`${key()}_${sel.ch}_${i}`]; ls.set('cg_gyouDraft', dr);
+    own = null; open = null; render(); tick();
+    toast('ボスに送ったよ。そろえ終わったら上に聞きくらべが出るね（1分ほど）');
   }
   function bookRow(it) {
     const cls = { pend: 'pending', ok: 'ok', ng: 'botsu' }[ST[it.state]] || '';
@@ -110,11 +167,11 @@ window.Gyou = (function () {
   }
   function pickCard(it) {
     const done = picked[it.id], changed = it.text && it.text !== it.text_old;
-    const c = k => `<div class="cand${done === k ? ' picked' : ''}"><div class="lab"><b>${k === 'now' ? 'いまの声' : '案' + k.slice(1)}</b>
+    const c = k => `<div class="cand${done === k ? ' picked' : ''}"><div class="lab"><b>${k === 'now' ? 'いまの声' : k === 'mine' ? 'ナソの音' : '案' + k.slice(1)}</b>
         <button class="pick${done === k ? ' on' : ''}" data-gact="pick" data-id="${esc(it.id)}" data-k="${k}" ${done ? 'disabled' : ''}>${done === k ? '✓ 送った' : k === 'now' ? 'いまのままにする' : 'これにする'}</button></div>
         <div class="play" data-gplay="${esc(it.id)}_${k}"><button class="mini" data-gact="gplay" data-id="${esc(it.id)}" data-k="${k}">▶ 聞く</button></div></div>`;
     return `<article class="card vcard"><div class="vtop"><b>${esc(it.role || '')}</b><span class="work">${esc(VER[it.ver])}・${esc(it.work)}・第${it.ch}章 ${it.i + 1}行</span></div>
-      <div class="gtext">${esc(it.text)}</div>${changed ? `<small class="vnote">もとは：${esc(it.text_old)}</small>` : ''}
+      <div class="gtext">${esc(it.text)}</div>${changed ? `<small class="vnote">もとは：${esc(it.text_old)}</small>` : ''}${it.note ? `<small class="vnote">${esc(it.note)}</small>` : ''}
       ${done ? `<p class="breply">${done === 'now' ? 'いまのままにするよ' : '差し替えて章をつなぎ直してるよ（1〜2分）'}</p>` : ''}
       <div class="cands">${(it.cands || []).map(x => c(x.key)).join('')}${c('now')}</div></article>`;
   }
@@ -159,6 +216,12 @@ window.Gyou = (function () {
     const dr = ls.get('cg_gyouDraft', {}); dr[`${key()}_${sel.ch}_${i}`] = e.target.value; ls.set('cg_gyouDraft', dr);
   });
   document.addEventListener('change', async e => {
+    const oi = e.target.dataset?.ofile;
+    if (oi !== undefined) {
+      const f = e.target.files?.[0]; if (!f) return;
+      if (f.size > 30 * 1024 * 1024) { toast('ファイルが大きすぎるよ（30MB まで）'); return; }
+      own = { i: +oi, key: key() + '_' + sel.ch, kind: 'up', name: f.name, file: f }; render(); return;
+    }
     if (e.target.dataset?.gsel !== 'work') return;
     sel.work = e.target.value; sel.ch = 0; open = null; fixSel(); render(); load();
   });
@@ -171,7 +234,16 @@ window.Gyou = (function () {
       if (a === 'reload') { load(true); return; }
       if (a === 'ver') { sel.ver = b.dataset.v; open = null; fixSel(); render(); load(); return; }
       if (a === 'ch') { sel.ch = +b.dataset.c; open = null; saveSel(); render(); return; }
-      if (a === 'line') { const i = +b.dataset.i; open = open === i ? null : i; render(); return; }
+      if (a === 'line') { const i = +b.dataset.i; open = open === i ? null : i; render(); if (open !== null) loadTemoto(); return; }
+      if (a === 'oplay') { playTemoto(b.dataset.n, document.querySelector(`[data-oplay="${CSS.escape(b.dataset.n)}"]`)); return; }
+      if (a === 'osel') {
+        const f = temoto.files.find(x => x.name === b.dataset.n);
+        own = { i: +b.dataset.i, key: key() + '_' + sel.ch, kind: 'temoto', name: f.name, at: f.at }; render(); return;
+      }
+      if (a === 'own') {
+        if (!confirm('この音を、いまの行と同じ形・音量にそろえて聞きくらべに出すね。いい？')) return;
+        b.disabled = true; b.textContent = '送ってるよ…'; await sendOwn(+b.dataset.i); return;
+      }
       if (a === 'close') { open = null; render(); return; }
       if (a === 'make') { b.disabled = true; b.textContent = '送ってるよ…'; await make(+b.dataset.i); return; }
       if (a === 'pick') {
