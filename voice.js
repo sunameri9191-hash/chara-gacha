@@ -138,8 +138,21 @@
     const reply = r.boss_reply ? `<p class="breply">ボス：${esc(r.boss_reply)}</p>` : '';
     const sent = s.fromPhone && !r.handled && st !== 'pending' ? '<span class="sent">ボスに届けたよ</span>' : '';
     return `<article class="card vcard"><div class="vtop"><span class="work">${esc(r.work)}</span><span>${sent}<span class="chip ${esc(st)}">${esc(LABEL[st] || st)}</span></span></div>
-      <h2>${esc(r.role)}</h2>${r.profile ? `<p class="prof">${esc(r.profile)}</p>` : ''}${r.note ? `<p class="vnote">${esc(r.note)}</p>` : ''}
+      <h2>${esc(r.role)}${kindTag(r)}</h2>${r.profile ? `<p class="prof">${esc(r.profile)}</p>` : ''}${r.note ? `<p class="vnote">${esc(r.note)}</p>` : ''}
       ${reply}${candHtml(r)}${act}<p class="err" id="e-${id}" hidden></p></article>`;
+  }
+  // 2026-12-15 使い回し方式（主要人物は今までの安定した声から、脇役は2案の軽いガチャ）
+  const KIND = { '使い回し': ['♻ 使い回し', 'reuse', '主要人物。今までの作品で安定していた声から2つ。合うほうを「これにする」'],
+                 '脇役ガチャ': ['🎲 脇役ガチャ', 'side', '脇役。新しい声を2案だけ軽く作ったよ'] };
+  const kindTag = r => KIND[r.kind] ? ` <span class="kind k-${KIND[r.kind][1]}">${KIND[r.kind][0]}</span>` : '';
+  function byKind(cs) {
+    if (!cs.some(r => KIND[r.kind])) return cs.map(roleCard).join('');
+    const ord = ['使い回し', '脇役ガチャ', ''];
+    return ord.map(k => {
+      const g = cs.filter(r => (KIND[r.kind] ? r.kind : '') === k); if (!g.length) return '';
+      const h = KIND[k] ? `<h3 class="kindh k-${KIND[k][1]}">${KIND[k][0]}<small>${esc(KIND[k][2])}</small></h3>` : '<h3 class="kindh">そのほか</h3>';
+      return h + g.map(roleCard).join('');
+    }).join('');
   }
   function renderVoice() {
     if (!GDrive.saved() || !loaded) { $('#vTodo').innerHTML = ''; $('#vWorks').innerHTML = ''; $('#vDoneBox').hidden = true; return; }
@@ -150,7 +163,7 @@
       `<button class="mini${k === wtab ? ' on' : ''}" data-act="wtab" data-w="${esc(k)}">${esc(t)}（${pendOf(k)}）</button>`).join('') : '';
     const mine = roles.filter(r => !wtab || r.work === wtab);
     const pend = mine.filter(isPend), done = mine.filter(r => !pend.includes(r));
-    $('#vTodo').innerHTML = pend.length ? pend.map(roleCard).join('') : '<p class="empty2">いま確認待ちの役はないよ。<br>ボスが新しい声の候補を置いたら、ここに出るよ。</p>';
+    $('#vTodo').innerHTML = pend.length ? byKind(pend) : '<p class="empty2">いま確認待ちの役はないよ。<br>ボスが新しい声の候補を置いたら、ここに出るよ。</p>';
     $('#vDone').innerHTML = done.map(roleCard).join('');
     $('#vDoneBox').hidden = !done.length;
     $('#vDoneSum').textContent = `見終わった役（${done.length}）`;

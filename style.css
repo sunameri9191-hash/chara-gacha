@@ -185,3 +185,10 @@ details.old{margin-top:6px}details.old summary{font-size:13px;color:var(--mut);c
 .jk .pbadge{background:#ffe3ee;color:#c0245f;font-weight:700} .jk .ppct{color:#c0245f}
 .stepper li.now.jk span{border-color:#e0457b;box-shadow:0 0 0 4px #e0457b33} .stepper li.now.jk{color:#c0245f}
 .pmini .jkwarn,.jkwarn{color:#c0245f;font-weight:700}
+
+/* 2026-12-15 使い回し方式の札と見出し */
+.kind{display:inline-block;font-size:.7rem;font-weight:700;padding:.1rem .5rem;border-radius:999px;vertical-align:middle;margin-left:.3rem}
+.k-reuse.kind{background:#d9f3ea;color:#1f7a5c}.k-side.kind{background:#fff0d6;color:#a5620b}
+.kindh{margin:1.1rem .2rem .4rem;font-size:1rem;display:flex;flex-direction:column;gap:.1rem}
+.kindh small{font-weight:400;font-size:.78rem;opacity:.75}
+.kindh.k-reuse{color:#1f7a5c}.kindh.k-side{color:#a5620b}
