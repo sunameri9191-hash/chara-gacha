@@ -348,7 +348,7 @@
     else if (cur === 4) { label = wasabi ? '🎙 音声づくり中（ワサビの場面を Grok に頼んでる）' : has('音声') ? '🎙 音声づくり中' : '⏳ 音声の順番待ち'; cls = 'run'; }
     else if (cur === 3) { label = has('声きまり') ? '⏳ 音声の順番待ち' : has('声えらび') ? '🎧 ナソの声えらび待ち' : '🗣 声の候補をつくってる'; cls = has('声えらび') && !has('声きまり') ? 'you' : 'run'; }
     else if (cur === 2) { label = has('査読おわり') ? '📥 取り込み待ち' : `📝 査読中（${nRev}回目の直し）`; cls = 'run'; }
-    else if (cur === 1) { label = '📝 査読待ち'; cls = 'run'; }
+    else if (cur === 1) { label = has('相談') && nRev === 0 ? '💬 白あんと深掘りの相談中（査読はそのあと）' : '📝 査読待ち'; cls = 'run'; }
     else { label = has('知らせた') ? '✍ 白あんが台本を書いてる' : '📄 シートをつくってる'; cls = 'run'; }
     return { dst, total, totalYt, ch, made, cur, doneSet, nRev, naso, yt, wasabi, pct, label, cls, stopped, last, ytWait, jacket, full, nowIdx };
   }
