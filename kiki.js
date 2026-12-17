@@ -78,7 +78,32 @@ window.Kiki = (function () {
       if (editing === l.i) li += editBox(l, n);
       return li;
     }).join('')}</ol>`;
+    h += endNav();
     $('#kList').innerHTML = h;
+  }
+  // 章の最後：次の章へ／上へ戻る（2026-12-17 ナソ「最後まで行ったら、次の章のチェックに続けて行けるように」）
+  function nextCh() {
+    const ws = works(), w = ws.find(x => x.name === sel.work); if (!w) return null;
+    const k = w.chs.findIndex(c => c.ch === sel.ch);
+    if (k >= 0 && k < w.chs.length - 1) return { work: w.name, ch: w.chs[k + 1].ch, title: w.chs[k + 1].title };
+    const nw = ws[ws.indexOf(w) + 1];
+    return nw?.chs?.length ? { work: nw.name, ch: nw.chs[0].ch, title: `${nw.name}・${nw.chs[0].title}`, other: true } : null;
+  }
+  function endNav() {
+    const n = nextCh();
+    return `<div class="vrow kend" id="kEnd">
+      <button class="mini" data-kact="top">⬆ 上へ戻る</button>
+      ${n ? `<button class="send" data-kact="next">${n.other ? '次の作品へ' : '次の章へ'} ▶<small>${esc(n.title)}</small></button>` : '<span class="vnote">この作品の最後の章だよ</span>'}
+    </div>`;
+  }
+  function goNext(play) {
+    const n = nextCh(); if (!n) return;
+    const other = n.work !== sel.work;
+    sel.work = n.work; sel.ch = n.ch; editing = null; saveSel();
+    window.scrollTo({ top: 0 });
+    const after = () => { if (play) audio()?.play().catch(() => { }); };
+    if (other) { load(); return; }
+    render(); loadAudio().then(after);
   }
   function editBox(l, n) {
     n = n || {};
@@ -131,7 +156,7 @@ window.Kiki = (function () {
         <div class="vrow kbar"><button class="mini" data-kact="back">⏪ 5秒</button><button class="send" data-kact="mark">✋ ここ気になる</button></div>`;
       const a = box.querySelector('audio');
       a.addEventListener('timeupdate', onTime);
-      a.addEventListener('ended', () => { (doneCh[sel.work] ||= {})[sel.ch] = true; ls.set('cg_kikiDone', doneCh); render(); toast('この章は聞き終わったよ。次の章へどうぞ'); });
+      a.addEventListener('ended', () => { (doneCh[sel.work] ||= {})[sel.ch] = true; ls.set('cg_kikiDone', doneCh); const p = ls.get('cg_kikiPos', {}); delete p[k]; ls.set('cg_kikiPos', p); render(); document.getElementById('kEnd')?.scrollIntoView({ block: 'center', behavior: 'smooth' }); toast('この章は聞き終わったよ。下の「次の章へ」で続けられるよ'); });
       const at = ls.get('cg_kikiPos', {})[k];
       if (at) a.currentTime = at;
     } catch (e) { box.innerHTML = `<small class="err">${esc(e.message)}</small> <button class="mini" data-kact="reaudio">もう一度</button>`; }
@@ -246,6 +271,8 @@ window.Kiki = (function () {
       if (a === 'unmark') { delete wn()[`${sel.ch}_${+b.dataset.i}`]; editing = null; persist(); render(); return; }
       if (a === 'close') { editing = null; renderList(); return; }
       if (a === 'done') { const d = (doneCh[sel.work] ||= {}); if (d[sel.ch]) delete d[sel.ch]; else d[sel.ch] = true; ls.set('cg_kikiDone', doneCh); persist(); render(); return; }
+      if (a === 'top') { window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+      if (a === 'next') { goNext(true); return; }
       if (a === 'box') { $('#kBox').scrollIntoView({ behavior: 'smooth' }); return; }
       if (a === 'go') { go(b.dataset.k); return; }
       if (a === 'gyou') { toGyou(b.dataset.k); return; }

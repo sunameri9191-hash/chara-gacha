@@ -214,6 +214,7 @@ details.old{margin-top:6px}details.old summary{font-size:13px;color:var(--mut);c
 .kedit .vrow .opt{flex:1}
 .kdone{align-items:center;justify-content:space-between;margin:2px 0 6px}
 .kdone .mini.on{background:var(--mint);color:var(--acc);border-color:var(--acc)}
+.kend{margin:14px 0 18px;align-items:stretch;gap:8px}.kend .send{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;height:auto;min-height:52px;padding:8px}.kend .send small{font-weight:normal;font-size:12px;opacity:.85;margin-top:2px}.kend .mini{white-space:nowrap}.kend .vnote{flex:1;align-self:center;text-align:center}
 .kfollow{font-size:13px;color:var(--mut)}
 .kn{background:var(--org);color:#fff;border-radius:9px;padding:0 6px;font-size:11px;margin-left:2px}
 .krow{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:7px 9px;margin:6px 0}
