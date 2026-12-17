@@ -19,7 +19,6 @@
     <button role="tab" data-tab="gacha">🎲 ガチャ</button>
     <button role="tab" data-tab="voice">🎧 声えらび<span class="badge" id="vBadge" hidden></span></button>
     <button role="tab" data-tab="prog">📈 進み具合</button>
-    <button role="tab" data-tab="gyou">✂ 行なおし</button>
     <button role="tab" data-tab="kiki">👂 聞く</button>
   </nav>
 </header>
@@ -60,19 +59,11 @@
   </main>
 </div>
 
-<div id="v-gyou" class="view" hidden>
-  <main>
-    <p class="vsum" id="gSum">読みこみ中…</p>
-    <div id="gPick"></div>
-    <div id="gBook"></div>
-    <div id="gList"></div>
-    <p class="note">行をタップして「作り直す」と、ボスが声の案を3つ作るよ（GPU が空いていれば数分）。聞きくらべて「これにする」で、その行を差し替えて章をつなぎ直す。書斎に保存してある章は、保存し直してね。</p>
-  </main>
-</div>
-
 <div id="v-kiki" class="view" hidden>
   <main>
     <p class="vsum" id="kSum">読みこみ中…</p>
+    <div id="kPick"></div>
+    <div id="kBook"></div>
     <div id="kHead"></div>
     <div id="kPlayer" class="kplayer"></div>
     <div id="kList"></div>
