@@ -108,5 +108,12 @@ window.GDrive = (function () {
     return (await r.json()).id;
   }
 
-  return { login, saved, forget, gfetch, json, list, child, byPath, root, media, myFolder, upload, ls };
+  // アプリが作ったファイルの中身を置きかえる（聞いてチェックの付箋の控え）
+  async function update(id, body, type = 'application/json; charset=UTF-8') {
+    const r = await gfetch(`https://www.googleapis.com/upload/drive/v3/files/${id}?uploadType=media&fields=id`, { method: 'PATCH', headers: { 'Content-Type': type }, body });
+    if (!r.ok) throw new Error('ドライブ ' + r.status);
+    return id;
+  }
+
+  return { login, saved, forget, gfetch, json, list, child, byPath, root, media, myFolder, upload, update, ls };
 })();

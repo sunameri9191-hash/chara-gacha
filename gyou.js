@@ -33,6 +33,8 @@ window.Gyou = (function () {
       fixSel();
       if (sel.work && (force || !details[key()])) details[key()] = await readJson(`${DIR}/目次/${sel.ver}_${sel.work}.json`);
       render();
+      if (open !== null && temoto === undefined) loadTemoto();
+      if (scrollOpen) { scrollOpen = false; setTimeout(() => document.querySelector('.gline.open')?.scrollIntoView({ block: 'center' }), 50); }
     } catch (e) { $('#gSum').innerHTML = `<span class="err">${esc(e.message)}</span> <button class="mini" data-gact="reload">↻</button>`; }
     finally { busy = false; }
     tick();
@@ -254,5 +256,13 @@ window.Gyou = (function () {
   });
   document.addEventListener('gdrive-login', () => { if (!$('#v-gyou').hidden) load(true); });
 
-  return { load };
+  // 聞いてチェックから、その行を開いて渡す（2026-12-17）
+  let scrollOpen = false;
+  function openLine(ver, work, ch, i, text) {
+    sel = { ver, work, ch }; saveSel(); open = i; own = null; temoto = undefined; scrollOpen = true;
+    const k = `${ver}_${work}_${ch}_${i}`, dr = ls.get('cg_gyouDraft', {});
+    if (text != null && dr[k] === undefined) { dr[k] = text; ls.set('cg_gyouDraft', dr); }
+  }
+
+  return { load, openLine };
 })();

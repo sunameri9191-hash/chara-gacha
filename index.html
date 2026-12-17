@@ -20,6 +20,7 @@
     <button role="tab" data-tab="voice">🎧 声えらび<span class="badge" id="vBadge" hidden></span></button>
     <button role="tab" data-tab="prog">📈 進み具合</button>
     <button role="tab" data-tab="gyou">✂ 行なおし</button>
+    <button role="tab" data-tab="kiki">👂 聞く</button>
   </nav>
 </header>
 <button id="alert" class="alert" hidden></button>
@@ -69,12 +70,23 @@
   </main>
 </div>
 
+<div id="v-kiki" class="view" hidden>
+  <main>
+    <p class="vsum" id="kSum">読みこみ中…</p>
+    <div id="kHead"></div>
+    <div id="kPlayer" class="kplayer"></div>
+    <div id="kList"></div>
+    <div id="kBox"></div>
+  </main>
+</div>
+
 <div id="toast"></div>
 <script src="chart.js"></script>
 <script src="dict.js"></script>
 <script src="drive.js"></script>
 <script src="app.js"></script>
 <script src="gyou.js"></script>
+<script src="kiki.js"></script>
 <script src="voice.js"></script>
 </body>
 </html>

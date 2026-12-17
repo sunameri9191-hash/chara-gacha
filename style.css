@@ -204,3 +204,19 @@ details.old{margin-top:6px}details.old summary{font-size:13px;color:var(--mut);c
 .olist .play:empty{display:none}
 .olist .play{padding:2px 6px 6px}
 .ofile{display:inline-flex;align-items:center;margin:4px 0;cursor:pointer}
+/* 聞いてチェック（2026-12-17） */
+.kplayer{position:sticky;top:var(--hh,0px);z-index:5;background:var(--bg);padding:6px 0 4px;margin:0 0 6px}
+.kplayer audio{width:100%;height:40px}
+.kbar{margin-top:4px}.kbar .send{flex:1}
+.kline.now{border-color:var(--acc);background:var(--mint);box-shadow:0 0 0 2px #2a9d9c55}
+.kline.marked{border-left:5px solid var(--org)}
+.kline .vnote{display:block}
+.kedit .vrow .opt{flex:1}
+.kdone{align-items:center;justify-content:space-between;margin:2px 0 6px}
+.kdone .mini.on{background:var(--mint);color:var(--acc);border-color:var(--acc)}
+.kfollow{font-size:13px;color:var(--mut)}
+.kn{background:var(--org);color:#fff;border-radius:9px;padding:0 6px;font-size:11px;margin-left:2px}
+.krow{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:7px 9px;margin:6px 0}
+.krow .gtext{display:block}
+#kBox textarea{width:100%;box-sizing:border-box;font:inherit;border:1px solid var(--line);border-radius:10px;padding:6px;margin:6px 0}
+.ktag{color:var(--mut);margin-right:3px}

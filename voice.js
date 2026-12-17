@@ -33,12 +33,13 @@
   let tab = ls.get('cg_tab', 'gacha');
   function showTab(t) {
     tab = t; ls.set('cg_tab', t);
-    for (const v of ['gacha', 'voice', 'prog', 'gyou']) $('#v-' + v).hidden = v !== t;
+    for (const v of ['gacha', 'voice', 'prog', 'gyou', 'kiki']) $('#v-' + v).hidden = v !== t;
     document.querySelectorAll('.tabs button').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === t));
     $('#starSw').hidden = t !== 'gacha';
     if (t === 'voice') loadVoice();
     if (t === 'prog') loadProg();
     if (t === 'gyou') Gyou.load();
+    if (t === 'kiki') Kiki.load();
     banner();
     window.scrollTo({ top: 0 });
   }
