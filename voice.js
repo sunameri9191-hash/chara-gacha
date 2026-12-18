@@ -84,7 +84,7 @@
       const f = await GDrive.byPath(BOOK);
       const book = f ? await GDrive.media(f.id) : { roles: [] };
       roles = (book.roles || []).slice().sort((a, b) => String(a.work).localeCompare(String(b.work)) || (a.order || 0) - (b.order || 0));
-      await loadReplies();
+      await Promise.all([loadReplies(), loadLists()]);
       loaded = true;
     } catch (e) { $('#vSum').textContent = '読みこめなかった：' + e.message; }
     finally { loading = false; }
@@ -139,21 +139,67 @@
     const reply = r.boss_reply ? `<p class="breply">ボス：${esc(r.boss_reply)}</p>` : '';
     const sent = s.fromPhone && !r.handled && st !== 'pending' ? '<span class="sent">ボスに届けたよ</span>' : '';
     return `<article class="card vcard"><div class="vtop"><span class="work">${esc(r.work)}</span><span>${sent}<span class="chip ${esc(st)}">${esc(LABEL[st] || st)}</span></span></div>
-      <h2>${esc(r.role)}${kindTag(r)}</h2>${r.profile ? `<p class="prof">${esc(r.profile)}</p>` : ''}${r.note ? `<p class="vnote">${esc(r.note)}</p>` : ''}
+      <h2>${partTag(r)}${esc(r.role)}${kindTag(r)}</h2>${r.profile ? `<p class="prof">${esc(r.profile)}</p>` : ''}${r.note ? `<p class="vnote">${esc(r.note)}</p>` : ''}
       ${reply}${candHtml(r)}${act}<p class="err" id="e-${id}" hidden></p></article>`;
   }
   // 2026-12-15 使い回し方式（主要人物は今までの安定した声から、脇役は2案の軽いガチャ）
   const KIND = { '使い回し': ['♻ 使い回し', 'reuse', '主要人物。今までの作品で安定していた声から2つ。合うほうを「これにする」'],
                  '脇役ガチャ': ['🎲 脇役ガチャ', 'side', '脇役。新しい声を2案だけ軽く作ったよ'] };
   const kindTag = r => KIND[r.kind] ? ` <span class="kind k-${KIND[r.kind][1]}">${KIND[r.kind][0]}</span>` : '';
+
+  // 2026-12-18 主役（女主人公・男主人公）か脇役かの札（ナソ「選ぶとき、主役の男主人公なのか脇役なのか分からない」）
+  // えらび帳の役に part があればそれ。無ければ作品フォルダの 役の一覧.txt から決める：
+  //   女主人公 … 「（女主人公）」と書いた役 ＞ ナソ ＞ 語りの次に書いてある役
+  //   男主人公 … 「（男主人公）」と書いた役 ＞ 女主人公でない、いちばん上に書いてある役
+  const PART = { heroine: ['女主人公', 0], hero: ['男主人公', 1], side: ['脇役', 2] };
+  const lists = {};   // 作品 → { heroine, hero } （役の一覧から）
+  const workDir = w => String(w || '').replace(/^(\d+)\s+/, '$1');
+  function parseList(txt) {
+    const names = [], female = [];
+    let heroine = '', hero = '';
+    for (let l of String(txt).split(/\r?\n/)) {
+      if (/^\s*※/.test(l)) continue;
+      l = l.replace(/^[\s★☆・]+/, '');
+      const m = l.match(/^([^\s（(：:※]+)\s*(?:[（(]([^）)]*)[）)])?\s*(?:※[^：:]*)?[：:]?/);
+      if (!m || !m[1] || !/[：:（(※]/.test(l)) continue;
+      const n = m[1];
+      if (/[＝=。、『]/.test(n) || /^(役の一覧|作品|語り|★|※)/.test(n) || names.includes(n)) continue;
+      names.push(n);
+      if (/女性|女の|娘|令嬢|少女|女主人公|ヒロイン/.test(l)) female.push(n);
+      if (/女主人公|ヒロイン/.test(m[2] || '')) heroine = n;
+      else if (/男主人公|相手役/.test(m[2] || '')) hero = n;
+    }
+    // ナソが上の2人に入っていればナソ（45 のように、ナソが脇役の作品もある）。無ければ上から見て最初の女性
+    if (!heroine) heroine = names.slice(0, 2).includes('ナソ') ? 'ナソ' : female.find(n => n !== hero) || names[0] || '';
+    if (!hero) hero = names.find(n => n !== heroine) || '';
+    return { heroine, hero };
+  }
+  async function loadLists() {
+    const ws = [...new Set(roles.map(r => r.work).filter(Boolean))].filter(w => !(w in lists));
+    await Promise.all(ws.map(async w => {
+      try { const f = await GDrive.byPath(workDir(w) + '/役の一覧.txt'); lists[w] = f ? parseList(await GDrive.media(f.id, 'text')) : null; }
+      catch { lists[w] = null; }
+    }));
+  }
+  function partOf(r) {
+    if (PART[r.part]) return r.part;
+    const L = lists[r.work];
+    if (L) return r.role === L.heroine ? 'heroine' : r.role === L.hero ? 'hero' : 'side';
+    return r.role === 'ナソ' ? 'heroine' : '';
+  }
+  const partTag = r => { const p = partOf(r); return p ? `<span class="part p-${p}">${p === 'side' ? '' : '⭐ '}${PART[p][0]}</span>` : ''; };
+  const byPart = cs => cs.slice().sort((a, b) => String(a.work).localeCompare(String(b.work)) ||
+    (PART[partOf(a)]?.[1] ?? 1.5) - (PART[partOf(b)]?.[1] ?? 1.5) || (a.order || 0) - (b.order || 0) || String(a.id).localeCompare(String(b.id)));
   function byKind(cs) {
-    if (!cs.some(r => KIND[r.kind])) return cs.map(roleCard).join('');
-    const ord = ['使い回し', '脇役ガチャ', ''];
-    return ord.map(k => {
-      const g = cs.filter(r => (KIND[r.kind] ? r.kind : '') === k); if (!g.length) return '';
-      const h = KIND[k] ? `<h3 class="kindh k-${KIND[k][1]}">${KIND[k][0]}<small>${esc(KIND[k][2])}</small></h3>` : '<h3 class="kindh">そのほか</h3>';
-      return h + g.map(roleCard).join('');
-    }).join('');
+    cs = byPart(cs);
+    const works = new Set(cs.map(r => r.work));
+    // 1作品だけのときは「主役」「脇役」の見出しで分ける
+    if (works.size === 1 && cs.some(r => partOf(r))) {
+      const main = cs.filter(r => ['heroine', 'hero'].includes(partOf(r))), rest = cs.filter(r => !main.includes(r));
+      return (main.length ? `<h3 class="kindh k-main">⭐ 主役<small>女主人公・男主人公。作品の中心になる声だよ</small></h3>` + main.map(roleCard).join('') : '') +
+        (rest.length ? `<h3 class="kindh k-side">脇役<small>出番の少ない役。雰囲気が合えばOK</small></h3>` + rest.map(roleCard).join('') : '');
+    }
+    return cs.map(roleCard).join('');
   }
   function renderVoice() {
     if (!GDrive.saved() || !loaded) { $('#vTodo').innerHTML = ''; $('#vWorks').innerHTML = ''; $('#vDoneBox').hidden = true; return; }

@@ -226,3 +226,7 @@ details.old{margin-top:6px}details.old summary{font-size:13px;color:var(--mut);c
 .kline .kfix.on{background:var(--acc);color:#fff;border-style:solid}
 #kPick .vcard{margin-bottom:10px}
 #kBook{margin-bottom:8px}
+/* 2026-12-18 主役・脇役の札 */
+.part{display:inline-block;font-size:.75rem;font-weight:700;padding:.1rem .55rem;border-radius:999px;vertical-align:middle;margin-right:.4rem}
+.p-heroine{background:var(--coral);color:#fff}.p-hero{background:var(--acc);color:#fff}.p-side{background:var(--line);color:var(--mut)}
+.kindh.k-main{color:var(--coral)}
