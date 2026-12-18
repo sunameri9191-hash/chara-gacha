@@ -228,3 +228,22 @@ details.old{margin-top:6px}details.old summary{font-size:13px;color:var(--mut);c
 .part{display:inline-block;font-size:.75rem;font-weight:700;padding:.1rem .55rem;border-radius:999px;vertical-align:middle;margin-right:.4rem}
 .p-heroine{background:var(--coral);color:#fff}.p-hero{background:var(--acc);color:#fff}.p-side{background:var(--line);color:var(--mut)}
 .kindh.k-main{color:var(--coral)}
+
+/* 2026-12-18 お気に入りの声 */
+.star{border:none;background:none;font-size:22px;line-height:1;color:#c9a400;padding:0 4px;margin-left:auto;flex-shrink:0;cursor:pointer}
+.star.on{color:#e0a800}
+.favbox{background:#fffbea;border:1px solid #f1dc8a;border-radius:14px;padding:8px 10px;margin:0 0 12px}
+.favbox>summary{font-weight:700;cursor:pointer;padding:4px 0;color:#8a6a00}
+.favrow{border-top:1px dashed #ecd88f;padding:8px 0}
+.favrow .lab{display:flex;align-items:center;gap:6px}
+.favrow .lab b{font-size:14px}
+.favrow .fwork{font-weight:400;font-size:12px;color:var(--mut)}
+.favrow small{display:block;font-size:12px;color:var(--mut)}
+.favrow .cap{opacity:.85}
+.favrow .used{display:inline-block;background:#e6f4ef;color:#1f7a5c;border-radius:8px;padding:0 6px;font-size:11px}
+.favrow .play{margin:4px 0}
+.favrow .pick{width:100%;margin-top:4px;border:1px solid #e0a800;color:#8a6a00;background:#fff}
+.favopen{border:1px solid #e0a800;background:#fffbea;color:#8a6a00;border-radius:10px;height:36px;padding:0 12px;font-size:14px}
+.favpick{background:#fffbea;border:1px solid #f1dc8a;border-radius:12px;padding:8px 10px;margin-top:8px}
+.favnow{font-size:13px;background:#fffbea;border-left:3px solid #e0a800;padding:4px 8px;margin:6px 0}
+.catsel{width:100%;height:38px;font-size:14px;border-radius:10px;border:1px solid var(--line);margin:6px 0;background:#fff}

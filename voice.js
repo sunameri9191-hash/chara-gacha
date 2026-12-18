@@ -84,7 +84,7 @@
       const f = await GDrive.byPath(BOOK);
       const book = f ? await GDrive.media(f.id) : { roles: [] };
       roles = (book.roles || []).slice().sort((a, b) => String(a.work).localeCompare(String(b.work)) || (a.order || 0) - (b.order || 0));
-      await Promise.all([loadReplies(), loadLists()]);
+      await Promise.all([loadReplies(), loadLists(), loadFavs().catch(() => { })]);
       loaded = true;
     } catch (e) { $('#vSum').textContent = '読みこめなかった：' + e.message; }
     finally { loading = false; }
@@ -114,6 +114,7 @@
     function list(cs) { return '<div class="cands">' + cs.map(c => {
       const on = s.status === 'ok' && s.chosen === c.key, k = esc(r.id + '|' + c.key);
       return `<div class="cand${on ? ' picked' : ''}"><div class="lab"><b>${esc(c.key)}　${esc(c.label || '')}</b>
+        ${starBtn({ id: r.id + '|' + c.key, rid: r.id, key: c.key, work: r.work, role: r.role, label: c.label, caption: c.caption, file: c.file })}
         <button class="pick${on ? ' on' : ''}" data-act="pick" data-id="${esc(r.id)}" data-k="${esc(c.key)}">${on ? '✓ これに決めた' : 'これにする'}</button></div>
         ${c.caption ? `<small>${esc(c.caption)}</small>` : ''}
         <div class="play" data-play="${k}"><button class="mini" data-act="play" data-id="${esc(r.id)}" data-k="${esc(c.key)}">▶ 聞く</button></div></div>`;
@@ -135,6 +136,10 @@
         `<div class="vrow"><button class="no" data-act="botsu" data-id="${id}">${st === 'botsu' ? 'ボツの注文を書き直す' : 'ぜんぶボツ'}</button>
          <button class="fix" data-act="fix" data-id="${id}">${st === 'fix' ? '書き直す' : '直してほしい'}</button>
          ${st !== 'pending' ? `<button class="mini" data-act="reopen" data-id="${id}">確認待ちにもどす</button>` : ''}</div>`;
+    }
+    if (!openFix.has(r.id)) {
+      if (st === 'ok' && s.fav && s.fav.id) act = `<p class="favnow">☆ お気に入り「${esc(s.fav.work || '')} ${esc(s.fav.role || '')}・${esc(s.fav.label || s.fav.id)}」を採用</p>` + act;
+      if (st === 'pending') act += favPicker(r);
     }
     const reply = r.boss_reply ? `<p class="breply">ボス：${esc(r.boss_reply)}</p>` : '';
     const sent = s.fromPhone && !r.handled && st !== 'pending' ? '<span class="sent">ボスに届けたよ</span>' : '';
@@ -201,7 +206,77 @@
     }
     return cs.map(roleCard).join('');
   }
+  // ---------- お気に入りの声（2026-12-18 ナソ「気に入っている声をお気に入り登録して、直してほしいときにそこから選んで採用したい」）----------
+  //   ☆ … 声の候補を お気に入り.json（「声のえらび帳の返事」フォルダ。アプリが作るファイル）に入れる
+  //   過去の声から探す … PC の erabi_watch.py が置く _声のえらび帳/声の一覧.json（これまでの候補で音が残っているもの）
+  //   採用 … 確認待ちの役のカードの「⭐ お気に入りから選ぶ」→「この声を採用」。返事に fav を付け、PC がその声の中身で決める
+  const FAV_FILE = 'お気に入り.json', CATALOG = '_声のえらび帳/声の一覧.json';
+  let favs = ls.get('cg_favs', []), favFileId = ls.get('cg_favFile', null), favLoaded = false, favSaving = Promise.resolve();
+  let catalog = null, catWork = ls.get('cg_catWork', ''), catOpen = false;
+  const openFav = new Set();
+  const FAV_KEYS = ['id', 'rid', 'key', 'work', 'role', 'label', 'caption', 'file'];
+  const isFav = id => favs.some(f => f.id === id);
+  const starBtn = v => `<button class="star${isFav(v.id) ? ' on' : ''}" data-act="star" data-v="${esc(JSON.stringify(Object.fromEntries(FAV_KEYS.map(k => [k, v[k] ?? '']))))}" aria-label="お気に入り" aria-pressed="${isFav(v.id)}">${isFav(v.id) ? '★' : '☆'}</button>`;
+  const playBox = (f, label = '▶ 聞く') => `<div class="play" data-play="${esc(f)}"><button class="mini" data-act="fplay" data-f="${esc(f)}">${label}</button></div>`;
+  async function loadFavs() {
+    const dir = await GDrive.myFolder(REPLY_DIR, 'cg_replyDir');
+    const f = await GDrive.child(dir, FAV_FILE);
+    if (f) { favFileId = f.id; ls.set('cg_favFile', f.id); const d = await GDrive.media(f.id).catch(() => null); if (d && Array.isArray(d.favs)) favs = d.favs; }
+    ls.set('cg_favs', favs); favLoaded = true;
+  }
+  function saveFavs() {
+    ls.set('cg_favs', favs);
+    const body = JSON.stringify({ favs, at: new Date().toISOString() }, null, 1);
+    favSaving = favSaving.then(async () => {
+      const dir = await GDrive.myFolder(REPLY_DIR, 'cg_replyDir');
+      try { if (favFileId) { await GDrive.update(favFileId, body); return; } } catch (e) { favFileId = null; }
+      const f = await GDrive.child(dir, FAV_FILE);
+      favFileId = f ? await GDrive.update(f.id, body) : await GDrive.upload(dir, FAV_FILE, body);
+      ls.set('cg_favFile', favFileId);
+    }).catch(e => toast('お気に入りを保存できなかった：' + e.message));
+  }
+  async function loadCatalog() {
+    if (catalog) return catalog;
+    const f = await GDrive.byPath(CATALOG);
+    catalog = f ? ((await GDrive.media(f.id)).voices || []) : [];
+    return catalog;
+  }
+  function favRow(v, extra = '') {
+    return `<div class="favrow"><div class="lab"><b><span class="fwork">${esc(v.work)}</span> ${esc(v.role)}</b>${starBtn(v)}</div>
+      <small>${esc(v.key)}　${esc(v.label || '')}${v.used ? ' <span class="used">使った声</span>' : ''}</small>
+      ${v.caption ? `<small class="cap">${esc(v.caption)}</small>` : ''}${playBox(v.file)}${extra}</div>`;
+  }
+  function renderFav() {
+    const el = $('#vFav'); if (!el) return;
+    let cat = '';
+    if (catOpen) {
+      if (!catalog) cat = '<p class="hint">読みこみ中…</p>';
+      else if (!catalog.length) cat = '<p class="hint">まだ一覧が無いよ（PC が作ったら出るよ）</p>';
+      else {
+        const works = [...new Set(catalog.map(v => v.work))];
+        if (!works.includes(catWork)) catWork = works[0];
+        const vs = catalog.filter(v => v.work === catWork);
+        cat = `<select class="catsel" data-act="catwork">${works.map(w => `<option${w === catWork ? ' selected' : ''}>${esc(w)}</option>`).join('')}</select>
+          <p class="hint">「使った声」は作品で使われた声。☆を押すとお気に入りに入るよ</p>
+          ${vs.map(v => favRow(v)).join('')}`;
+      }
+    }
+    el.innerHTML = `<details class="favbox"${ls.get('cg_favOpen', false) ? ' open' : ''}><summary>⭐ お気に入りの声（${favs.length}）</summary>
+      ${favs.length ? favs.map(v => favRow(v)).join('') : '<p class="hint">候補の ☆ を押すと、ここに入るよ。直してほしいときに、ここの声をそのまま採用できるよ</p>'}
+      <div class="vrow"><button class="mini" data-act="catopen">${catOpen ? '過去の声をとじる' : '🔍 過去の声から探す'}</button></div>
+      ${cat}</details>`;
+  }
+  function favPicker(r) {
+    const id = esc(r.id);
+    if (!openFav.has(r.id)) return `<div class="vrow"><button class="favopen" data-act="favopen" data-id="${id}">⭐ お気に入りから選ぶ</button></div>`;
+    const list = favs.filter(v => v.rid !== r.id);
+    return `<div class="favpick"><span class="lbl">お気に入りの声を聞いて「この声を採用」で、そのまま決まりにするよ</span>
+      ${list.length ? list.map(v => favRow(v, `<button class="pick" data-act="favadopt" data-id="${id}" data-f="${esc(v.id)}">この声を採用</button>`)).join('') : '<p class="hint">まだお気に入りが無いよ。上の「⭐ お気に入りの声」から ☆ を付けてね</p>'}
+      <div class="vrow"><button class="mini" data-act="favclose" data-id="${id}">とじる</button></div></div>`;
+  }
+
   function renderVoice() {
+    renderFav();
     if (!GDrive.saved() || !loaded) { $('#vTodo').innerHTML = ''; $('#vDoneBox').hidden = true; return; }
     // 作品ごとのタブは外した（12/18 ナソ：いつも全部を見て、確認待ちを決めるだけ）
     const pend = roles.filter(isPend), done = roles.filter(r => !pend.includes(r));
@@ -216,17 +291,20 @@
   // ---------- 音 ----------
   async function play(id, key, box) {
     const r = roles.find(x => x.id === id), c = r?.candidates.find(x => x.key === key); if (!c) return;
+    return playFile(c.file, box, `data-act="play" data-id="${esc(id)}" data-k="${esc(key)}"`);
+  }
+  async function playFile(file, box, again = `data-act="fplay" data-f="${esc(file)}"`) {
     box.innerHTML = '<small>取ってきてるよ…</small>';
     try {
-      let url = blobs.get(c.file);
+      let url = blobs.get(file);
       if (!url) {
         if (!sounds) { const d = await GDrive.byPath(SOUND); sounds = {}; if (d) for (const x of await GDrive.list(d.id)) sounds[x.name] = x.id; }
-        const fid = sounds[c.file]; if (!fid) throw new Error('音が見つからない（' + c.file + '）');
-        url = URL.createObjectURL(await GDrive.media(fid, 'blob')); blobs.set(c.file, url);
+        const fid = sounds[file]; if (!fid) throw new Error('音が見つからない（' + file + '）');
+        url = URL.createObjectURL(await GDrive.media(fid, 'blob')); blobs.set(file, url);
       }
       box.innerHTML = `<audio controls src="${url}"></audio>`;
       box.querySelector('audio').play().catch(() => { });
-    } catch (e) { box.innerHTML = `<small class="err">${esc(e.message)}</small> <button class="mini" data-act="play" data-id="${esc(id)}" data-k="${esc(key)}">もう一度</button>`; }
+    } catch (e) { box.innerHTML = `<small class="err">${esc(e.message)}</small> <button class="mini" ${again}>もう一度</button>`; }
   }
   document.addEventListener('play', e => { document.querySelectorAll('audio').forEach(a => { if (a !== e.target) a.pause(); }); }, true);
 
@@ -251,6 +329,8 @@
     (shotFiles[id] = shotFiles[id] || []).push(...[...e.target.files].filter(f => f.type.startsWith('image/')));
     e.target.value = ''; renderVoice();
   });
+  document.addEventListener('toggle', e => { if (e.target.classList?.contains('favbox')) ls.set('cg_favOpen', e.target.open); }, true);
+  document.addEventListener('change', e => { if (e.target.dataset?.act === 'catwork') { catWork = e.target.value; ls.set('cg_catWork', catWork); renderVoice(); } });
   document.addEventListener('input', e => { const id = e.target.dataset?.id; if (id && e.target.tagName === 'TEXTAREA') { drafts[id] = e.target.value; ls.set('cg_drafts', drafts); } });
 
   document.addEventListener('click', async e => {
@@ -262,6 +342,20 @@
     if (act === 'reload') { sounds = null; loadVoice(true); return; }
     if (act === 'preload') { loadProg(true); return; }
     if (act === 'play') { play(id, b.dataset.k, b.closest('.play')); return; }
+    if (act === 'fplay') { playFile(b.dataset.f, b.closest('.play')); return; }
+    if (act === 'star') {
+      const v = JSON.parse(b.dataset.v);
+      if (isFav(v.id)) { favs = favs.filter(f => f.id !== v.id); toast('お気に入りから外したよ'); }
+      else { favs.push(v); toast('⭐ お気に入りに入れたよ'); }
+      saveFavs(); renderVoice(); return;
+    }
+    if (act === 'catopen') {
+      catOpen = !catOpen; renderVoice();
+      if (catOpen && !catalog) { try { await loadCatalog(); } catch (err) { catalog = null; catOpen = false; toast('一覧を読みこめなかった：' + err.message); } renderVoice(); }
+      return;
+    }
+    if (act === 'favopen') { openFav.add(id); renderVoice(); return; }
+    if (act === 'favclose') { openFav.delete(id); renderVoice(); return; }
     if (act === 'fix' || act === 'botsu') { openFix.set(id, act); renderVoice(); $('#t-' + id)?.focus(); return; }
     if (act === 'cancel') { openFix.delete(id); delete shotFiles[id]; renderVoice(); return; }
     if (act === 'refk' || act === 'refl' || act === 'refclear') {
@@ -275,6 +369,10 @@
     let patch;
     if (act === 'pick') patch = { status: 'ok', chosen: b.dataset.k, feedback: '', ref: null };
     if (act === 'reopen') patch = { status: 'pending', chosen: '', feedback: '', ref: null };
+    if (act === 'favadopt') {
+      const v = favs.find(f => f.id === b.dataset.f); if (!v) return;
+      patch = { status: 'ok', chosen: '☆' + v.rid + '_' + v.key, feedback: '', ref: null, fav: { id: v.id, work: v.work, role: v.role, label: v.label } };
+    }
     if (act === 'send') {
       const text = ($('#t-' + id).value || '').trim(), mode = openFix.get(id) === 'botsu' ? 'botsu' : 'fix';
       const f = refs[id], ref = mode === 'fix' && f && f.key ? { key: f.key, line: f.line || 0, text: f.text || '' } : null;
@@ -285,8 +383,8 @@
     b.disabled = true; const label = b.textContent; b.textContent = '送ってるよ…';
     try {
       await answer(id, patch);
-      openFix.delete(id); delete drafts[id]; ls.set('cg_drafts', drafts); delete shotFiles[id]; delete refs[id]; ls.set('cg_refs', refs);
-      toast(act === 'reopen' ? '確認待ちにもどしたよ' : 'ボスに届けたよ');
+      openFix.delete(id); openFav.delete(id); delete drafts[id]; ls.set('cg_drafts', drafts); delete shotFiles[id]; delete refs[id]; ls.set('cg_refs', refs);
+      toast(act === 'reopen' ? '確認待ちにもどしたよ' : act === 'favadopt' ? '⭐ お気に入りの声で決めたよ' : 'ボスに届けたよ');
       renderVoice(); banner();
     } catch (err) {
       b.disabled = false; b.textContent = label;
