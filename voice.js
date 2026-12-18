@@ -11,7 +11,7 @@
   const REPLY_DIR = '声のえらび帳の返事';
   const LABEL = { pending: '確認待ち', ok: '決まり', fix: '直してほしい', botsu: 'ぜんぶボツ' };
 
-  let roles = [], replies = {}, sounds = null, wtab = ls.get('cg_wtab', ''), loading = false, loaded = false;
+  let roles = [], replies = {}, sounds = null, loading = false, loaded = false;
   const openFix = new Map(), drafts = ls.get('cg_drafts', {}), shotFiles = {}, refs = ls.get('cg_refs', {});
   // 「直して」のお手本（旧えらび帳と同じ）：どの候補の声に寄せるか ＋ どのセリフのときの声か
   const linesOf = r => { const n = String(r.note || ''); const m = n.match(/読んでいるセリフ：(.*)/);
@@ -202,14 +202,9 @@
     return cs.map(roleCard).join('');
   }
   function renderVoice() {
-    if (!GDrive.saved() || !loaded) { $('#vTodo').innerHTML = ''; $('#vWorks').innerHTML = ''; $('#vDoneBox').hidden = true; return; }
-    const works = [...new Set(roles.map(r => r.work).filter(Boolean))];
-    if (wtab && !works.includes(wtab)) wtab = '';
-    const pendOf = w => roles.filter(r => (!w || r.work === w) && isPend(r)).length;
-    $('#vWorks').innerHTML = works.length > 1 ? [['', 'ぜんぶ'], ...works.map(w => [w, w])].map(([k, t]) =>
-      `<button class="mini${k === wtab ? ' on' : ''}" data-act="wtab" data-w="${esc(k)}">${esc(t)}（${pendOf(k)}）</button>`).join('') : '';
-    const mine = roles.filter(r => !wtab || r.work === wtab);
-    const pend = mine.filter(isPend), done = mine.filter(r => !pend.includes(r));
+    if (!GDrive.saved() || !loaded) { $('#vTodo').innerHTML = ''; $('#vDoneBox').hidden = true; return; }
+    // 作品ごとのタブは外した（12/18 ナソ：いつも全部を見て、確認待ちを決めるだけ）
+    const pend = roles.filter(isPend), done = roles.filter(r => !pend.includes(r));
     $('#vTodo').innerHTML = pend.length ? byKind(pend) : '<p class="empty2">いま確認待ちの役はないよ。<br>ボスが新しい声の候補を置いたら、ここに出るよ。</p>';
     $('#vDone').innerHTML = done.map(roleCard).join('');
     $('#vDoneBox').hidden = !done.length;
@@ -266,7 +261,6 @@
     if (act === 'voice') { showTab('voice'); return; }
     if (act === 'reload') { sounds = null; loadVoice(true); return; }
     if (act === 'preload') { loadProg(true); return; }
-    if (act === 'wtab') { wtab = b.dataset.w; ls.set('cg_wtab', wtab); renderVoice(); return; }
     if (act === 'play') { play(id, b.dataset.k, b.closest('.play')); return; }
     if (act === 'fix' || act === 'botsu') { openFix.set(id, act); renderVoice(); $('#t-' + id)?.focus(); return; }
     if (act === 'cancel') { openFix.delete(id); delete shotFiles[id]; renderVoice(); return; }
