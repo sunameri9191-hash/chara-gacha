@@ -60,7 +60,7 @@
     if (!GDrive.saved()) {
       const last = ls.get('cg_pendLast', 0);
       a.hidden = false; a.className = 'alert login';
-      a.textContent = last ? `🎧 チェック待ちの声 ${last}役（前に見たとき）・タップでログインして確かめる` : '🔑 ログインすると、チェック待ちの声と進み具合が見られるよ';
+      a.textContent = last ? `🎧 チェック待ちの声 ${last}役（前に見たとき）・タップでログインして確かめる` : (GDrive.known() ? '🔑 タップでログインし直す（Google にログイン中ならすぐ終わるよ）' : '🔑 ログインすると、チェック待ちの声と進み具合が見られるよ');
       a.dataset.act = 'login';
       badge.hidden = !last; badge.textContent = last;
       return;
@@ -270,14 +270,23 @@
   const chapCount = {};   // 作品フォルダ名 → {naso, yt}（ドライブの mp3 の数）
   let progLoaded = false, progData = null;
   async function loadProg(force) {
-    if (!GDrive.saved()) { $('#pSum').innerHTML = '<button class="mini login" data-act="login">🔑 Google でログイン</button>'; $('#pList').innerHTML = ''; return; }
+    if (!GDrive.saved()) {
+      // ログインが切れていても、前に見たときの進み具合を出しておく（2026-12-18）
+      const c = ls.get('cg_progCache');
+      if (c?.data) { Object.assign(chapCount, c.ch || {}); renderProg(c.data); }
+      else $('#pList').innerHTML = '';
+      $('#pSum').innerHTML = (c?.data ? `<small>前に見たとき（${esc(c.at)}）の状態だよ。</small> ` : '') + '<button class="mini login" data-act="login">🔑 ログインして最新にする</button>';
+      return;
+    }
     if (progLoaded && !force) return;
     $('#pSum').textContent = '読みこみ中…';
     try {
       const f = await GDrive.byPath(PROG);
       progData = f ? await GDrive.media(f.id) : { items: [] };
       renderProg(progData); progLoaded = true;
-      countChapters(progData).then(ch => { if (ch) renderProg(progData); }).catch(() => { });
+      const keep = () => { const d = new Date(); ls.set('cg_progCache', { at: `${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`, data: progData, ch: chapCount }); };
+      keep();
+      countChapters(progData).then(ch => { if (ch) renderProg(progData); keep(); }).catch(() => { });
     } catch (e) { $('#pSum').textContent = '読みこめなかった：' + e.message; }
   }
   // 白あん側の名前（28北の…）→ ボス側の作品フォルダ名（37北の…）。取り込みの記録があればそれ、無ければ題名で合わせる

@@ -23,23 +23,48 @@ window.GDrive = (function () {
     });
   }
   // ボタンを押したときだけ呼ぶ（窓が開くので）
-  async function login() {
-    const t = saved(); if (t) return t;
+  // 2026-12-18 ログインを長持ちに：
+  //  ・前のアカウントを login_hint で伝え、アカウント選びと同意の画面を出さない（Google にログイン中なら窓が一瞬で閉じる）
+  //  ・同意画面（consent）は最初の一回だけ。範囲が足りないときだけ出す
+  //  ・鍵（1時間で切れる Google の決まり）が切れそうなら、画面をさわったときに裏で取り直す（10分に1回まで）
+  let pending = null;
+  async function login(quiet) {
+    const t = saved(); if (t && !quiet) return t;
+    if (pending) return pending;
     await loadGsi();
-    return new Promise((ok, ng) => {
+    pending = new Promise((ok, ng) => {
+      const email = ls.get('cg_email');
       tokenClient = google.accounts.oauth2.initTokenClient({
         client_id: CLIENT_ID, scope: SCOPE,
+        ...(email ? { login_hint: email, hint: email } : {}),
         callback: r => {
           if (!r.access_token) return ng(new Error('ログインできなかった'));
+          const fresh = !saved();
           ls.set('cg_token', r.access_token); ls.set('cg_tokenExp', Date.now() + (r.expires_in - 60) * 1000); ls.set('cg_scope2', true);
-          document.dispatchEvent(new Event('gdrive-login'));
+          if (!email) rememberEmail(r.access_token);
+          if (fresh) document.dispatchEvent(new Event('gdrive-login'));
           ok(r.access_token);
         },
         error_callback: () => ng(new Error('ログインの窓が閉じられた')),
       });
-      tokenClient.requestAccessToken({ prompt: ls.get('cg_scope2') ? '' : 'consent' });
-    });
+      tokenClient.requestAccessToken({ prompt: ls.get('cg_scope2') ? (quiet ? 'none' : '') : 'consent' });
+    }).finally(() => { pending = null; });
+    return pending;
   }
+  // 次のログインで同じアカウントをすぐ選べるよう、メールだけ覚えておく（ドライブの範囲で読める）
+  async function rememberEmail(t) {
+    try { const r = await fetch(API + 'about?fields=user(emailAddress)', { headers: { Authorization: 'Bearer ' + t } }); const d = await r.json(); if (d.user?.emailAddress) ls.set('cg_email', d.user.emailAddress); } catch { }
+  }
+  // 鍵の残りが15分を切ったら、次にタップしたとき裏で取り直す（ポップアップはタップの中でしか開けないので）
+  let lastQuiet = 0;
+  document.addEventListener('click', () => {
+    if (!ls.get('cg_scope2') || !ls.get('cg_email')) return;
+    const left = ls.get('cg_tokenExp', 0) - Date.now();
+    if (left > 15 * 60000 || left < 0 || Date.now() - lastQuiet < 10 * 60000) return;
+    lastQuiet = Date.now(); login(true).catch(() => { });
+  }, true);
+  // 前にログインしたことがあるか（帯の文言用）
+  const known = () => !!ls.get('cg_scope2');
   function forget() { ls.set('cg_tokenExp', 0); }
 
   async function gfetch(url, opt = {}) {
@@ -115,5 +140,5 @@ window.GDrive = (function () {
     return id;
   }
 
-  return { login, saved, forget, gfetch, json, list, child, byPath, root, media, myFolder, upload, update, ls };
+  return { login, saved, known, forget, gfetch, json, list, child, byPath, root, media, myFolder, upload, update, ls };
 })();
