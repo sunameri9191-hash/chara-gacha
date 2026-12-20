@@ -282,7 +282,7 @@
   function pathPicker(r) {
     const id = esc(r.id);
     if (!openPath.has(r.id)) return `<div class="vrow"><button class="pathopen" data-act="pathopen" data-id="${id}">📂 パスの声をそのまま採用</button></div>`;
-    return `<div class="pathpick"><label class="lbl" for="p-${id}">声のファイルのパス（F:\マイドライブ\…）か、Google ドライブのリンクを貼ってね。作り直さずにこの声で決まりにするよ</label>
+    return `<div class="pathpick"><label class="lbl" for="p-${id}">声のファイルのパス（F:\\マイドライブ\\…。前後の " はついたままでOK）か、Google ドライブのリンクを貼ってね。作り直さずにこの声で決まりにするよ</label>
       <textarea id="p-${id}" rows="2" placeholder="F:\\マイドライブ\\…\\セラ_候補3a.mp3 か https://drive.google.com/file/d/…"></textarea>
       <div class="vrow"><button class="send" data-act="pathadopt" data-id="${id}">この声を採用</button><button class="mini" data-act="pathclose" data-id="${id}">とじる</button></div></div>`;
   }
@@ -402,14 +402,14 @@
       patch = { status: 'ok', chosen: '☆' + v.rid + '_' + v.key, feedback: '', ref: null, fav: { id: v.id, work: v.work, role: v.role, label: v.label } };
     }
     if (act === 'pathadopt') {
-      let raw = ($('#p-' + id).value || '').trim().replace(/^["']+|["']+$/g, '');
+      let raw = ($('#p-' + id).value || '').trim().replace(/^["'“”「」\s]+|["'“”「」\s]+$/g, '');
       const er = $('#e-' + id), bad = t => { er.hidden = false; er.textContent = t; };
       if (!raw) return bad('パスかドライブのリンクを貼ってね。');
       if (/^https?:/i.test(raw)) {
         try { const p = await drivePath(raw); if (!p) return bad('ドライブのファイルのリンク（/file/d/… の形）を貼ってね。'); raw = p; }
         catch (err) { return bad('ドライブのリンクからファイルを探せなかった：' + err.message); }
       }
-      if (!/\.(mp3|wav|m4a|ogg|flac)$/i.test(raw)) return bad('音のファイル（.mp3 / .wav など）を指定してね。');
+      if (!/\.(mp3|wav|m4a|ogg|flac|mp4|aac|opus|webm|wma)$/i.test(raw)) return bad('音か動画のファイル（.mp3 / .wav / .mp4 など）を指定してね。');
       patch = { status: 'ok', chosen: '指定', feedback: '', ref: null, path: raw };
     }
     if (act === 'send') {
