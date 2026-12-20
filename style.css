@@ -247,3 +247,18 @@ details.old{margin-top:6px}details.old summary{font-size:13px;color:var(--mut);c
 .favpick{background:#fffbea;border:1px solid #f1dc8a;border-radius:12px;padding:8px 10px;margin-top:8px}
 .favnow{font-size:13px;background:#fffbea;border-left:3px solid #e0a800;padding:4px 8px;margin:6px 0}
 .catsel{width:100%;height:38px;font-size:14px;border-radius:10px;border:1px solid var(--line);margin:6px 0;background:#fff}
+/* 付箋の段階（2026-12-20）🟡チェック中→🔵直し中→🟠確認待ち→🟢確認OK */
+.chip.st-wait{background:var(--yel);color:#5b4a12} .chip.st-doing{background:#dde8ff;color:#2d55a8}
+.chip.st-check{background:#ffe3cc;color:#9a4d12;font-weight:bold} .chip.st-ok{background:var(--mint);color:var(--acc)}
+.kline.marked.st-doing{border-left-color:#5b8def} .kline.marked.st-ok{border-left-color:var(--acc)}
+.kline.marked.st-check{border-left-color:var(--org);background:#fff4ea}
+.kline.now.st-check{background:var(--mint)}
+.kn.st-check{background:var(--org)}
+#kFinal{margin-bottom:8px}
+.kfinal{border:2px solid var(--org);border-radius:12px;padding:8px 10px;margin:6px 0;background:#fffaf5}
+.kfinal summary{font-weight:bold}
+.kreq{border:2px solid var(--acc);border-radius:12px;padding:8px 10px;margin:6px 0;background:var(--mint)}
+.kreq .send{width:100%}
+.kreq small{display:block;margin-top:4px;color:var(--mut)}
+.kreq.locked{border-style:dashed;background:transparent}
+.kreq textarea{width:100%;box-sizing:border-box;margin-bottom:6px}

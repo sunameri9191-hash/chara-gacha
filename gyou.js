@@ -237,5 +237,7 @@ window.Gyou = (function () {
     } catch (err) { toast(err.message); changed(true); }
   });
 
-  return { load, setCtx, top, chip, box, isOpen, openLine, close };
+  // 聞くタブの付箋の色分け用：その行のいちばん新しい頼み（2026-12-20）
+  const find = (ver, work, ch, i) => items().find(it => it.ver === ver && it.work === work && it.ch === ch && it.i === i) || null;
+  return { load, setCtx, top, chip, box, isOpen, openLine, close, find };
 })();
