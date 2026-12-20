@@ -10,7 +10,7 @@
 // 2026-12-20 ナソ「作品を最後までチェックしたら、ボスに修正を依頼するボタン。ボスが読みに来て直す。直した後を確かめられるように」
 //   全部の章に✓ → 「🛠 ボスに修正を依頼」で「聞いてチェック」に 修正依頼_<id>.json を置く。PC のボスが拾って、展開・言い回し・読みを全部直す（白あんには回さない）
 //   付箋の段階：🟡チェック中 → 🔵直し中 → 🟠確認待ち → 🟢確認OK。ボスは _行なおし/聞いてチェック.json の req に進み具合を書く
-//   🟠 の行は上の「最終チェック」に件数だけ出る（確認は本文の🟠の行で）。聞いて「これでOK」か「まだ直したい」（🟡に戻る）
+//   🟠 の行は上の「最終チェック」にしまってある（開くと確認待ちの行だけ並ぶ）。聞いて「これでOK」か「まだ直したい」（🟡に戻る）
 window.Kiki = (function () {
   const $ = s => document.querySelector(s);
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -95,6 +95,7 @@ window.Kiki = (function () {
   const reqTargets = () => Object.entries(wn()).filter(([k, n]) => stOf(k, n) === 'wait');
   function allDone() { const w = works().find(x => x.name === sel.work); return !!w && w.chs.length > 0 && w.chs.every(c => doneCh[nk()]?.[c.ch]); }
   // 上：修正の依頼ボタンと、最終チェック（🟠確認待ちの行）
+  let finalOpen = false;
   function renderFinal() {
     const w = works().find(x => x.name === sel.work); if (!w) { $('#kFinal').innerHTML = ''; return; }
     const tg = reqTargets(), left = w.chs.filter(c => !doneCh[nk()]?.[c.ch]).length;
@@ -103,9 +104,14 @@ window.Kiki = (function () {
     else if (tg.length) h += `<div class="kreq locked"><small>全部の章に ✓ が付いたら「🛠 ボスに修正を依頼」が押せるよ（あと ${left}章・付箋 ${tg.length}枚）</small></div>`;
     const ent = Object.entries(wn()).map(([k, n]) => [k, n, stInfo(k, n)]).filter(x => x[2].s === 'check')
       .sort((a, b) => { const [x, y] = [a[0].split('_').map(Number), b[0].split('_').map(Number)]; return x[0] - y[0] || x[1] - y[1]; });
-    // 件数だけ出す（一覧にすると、押すたびに上と下を行き来することになるから）。確認は本文の 🟠 の行で。
-    if (ent.length) h += `<div class="kfinal"><b>🟠 最終チェック：確認待ち ${ent.length}行</b><small class="vnote">本文を順に下へ見ていって、🟠 の行をタップすると「これでOK／まだ直したい」が出るよ。</small></div>`;
+    // ふだんはしまっておき、チェック漏れを探すときだけ開く（2026-12-20 ナソ要望）。開け閉めは finalOpen で覚えて、描き直しても勝手に閉じない。
+    if (ent.length) h += `<details class="kfinal"${finalOpen ? ' open' : ''}><summary>🟠 最終チェック：確認待ち ${ent.length}行</summary><p class="vnote">直ったところだよ。聞いて「これでOK」なら 🟢、まだなら「まだ直したい」で 🟡 に戻して、また依頼してね。</p>${ent.map(([k, n, x]) => {
+      const [ch, i] = k.split('_').map(Number), title = w.chs.find(c => c.ch === ch)?.title || `第${ch}章`;
+      return `<div class="krow"><small>${esc(title)} ${+i + 1}行 ${esc(n.role || '')}</small> <span class="gtext">${esc(n.text)}</span>${n.memo ? `<small class="vnote">メモ：${esc(n.memo)}</small>` : ''}${x.note ? `<small class="vnote">${esc(x.who || '')}：${esc(x.note)}</small>` : ''}
+        <div class="vrow"><button class="mini" data-kact="go" data-k="${k}">▶ 聞く</button><button class="send" data-kact="okfix" data-k="${k}">🟢 これでOK</button><button class="mini" data-kact="again" data-k="${k}">🟡 まだ直したい</button></div></div>`;
+    }).join('')}</details>`;
     $('#kFinal').innerHTML = h;
+    $('#kFinal .kfinal')?.addEventListener('toggle', e => { finalOpen = e.target.open; });
   }
   async function sendReq(b) {
     const tg = reqTargets(), w = works().find(x => x.name === sel.work);
