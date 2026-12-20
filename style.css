@@ -256,7 +256,7 @@ details.old{margin-top:6px}details.old summary{font-size:13px;color:var(--mut);c
 .kn.st-check{background:var(--org)}
 #kFinal{margin-bottom:8px}
 .kfinal{border:2px solid var(--org);border-radius:12px;padding:8px 10px;margin:6px 0;background:#fffaf5}
-.kfinal summary{font-weight:bold}
+.kfinal small{display:block;margin-top:2px}
 .kreq{border:2px solid var(--acc);border-radius:12px;padding:8px 10px;margin:6px 0;background:var(--mint)}
 .kreq .send{width:100%}
 .kreq small{display:block;margin-top:4px;color:var(--mut)}
