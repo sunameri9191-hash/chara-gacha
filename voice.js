@@ -139,7 +139,8 @@
     }
     if (!openFix.has(r.id)) {
       if (st === 'ok' && s.fav && s.fav.id) act = `<p class="favnow">☆ お気に入り「${esc(s.fav.work || '')} ${esc(s.fav.role || '')}・${esc(s.fav.label || s.fav.id)}」を採用</p>` + act;
-      if (st === 'pending') act += favPicker(r);
+      if (st === 'ok' && s.chosen === '指定' && s.path) act = `<p class="favnow">📂 指定の声「${esc(String(s.path).split(/[\\/]/).pop())}」を採用</p>` + act;
+      if (st === 'pending') act += favPicker(r) + pathPicker(r);
     }
     const reply = r.boss_reply ? `<p class="breply">ボス：${esc(r.boss_reply)}</p>` : '';
     const sent = s.fromPhone && !r.handled && st !== 'pending' ? '<span class="sent">ボスに届けたよ</span>' : '';
@@ -275,6 +276,31 @@
       <div class="vrow"><button class="mini" data-act="favclose" data-id="${id}">とじる</button></div></div>`;
   }
 
+  // 2026-12-20 パスの声をそのまま採用（ナソ「ボツのメモにパスを貼ったのに作り直された」）
+  // F:\マイドライブ\… のパスか、Google ドライブの共有 URL を受けつける。URL は名前と親フォルダをたどってパスにする
+  const openPath = new Set();
+  function pathPicker(r) {
+    const id = esc(r.id);
+    if (!openPath.has(r.id)) return `<div class="vrow"><button class="pathopen" data-act="pathopen" data-id="${id}">📂 パスの声をそのまま採用</button></div>`;
+    return `<div class="pathpick"><label class="lbl" for="p-${id}">声のファイルのパス（F:\マイドライブ\…）か、Google ドライブのリンクを貼ってね。作り直さずにこの声で決まりにするよ</label>
+      <textarea id="p-${id}" rows="2" placeholder="F:\\マイドライブ\\…\\セラ_候補3a.mp3 か https://drive.google.com/file/d/…"></textarea>
+      <div class="vrow"><button class="send" data-act="pathadopt" data-id="${id}">この声を採用</button><button class="mini" data-act="pathclose" data-id="${id}">とじる</button></div></div>`;
+  }
+  async function drivePath(raw) {
+    const m = raw.match(/\/d\/([\w-]{20,})/) || raw.match(/[?&]id=([\w-]{20,})/);
+    if (!m) return null;
+    let f = await GDrive.json(`files/${m[1]}?fields=id,name,parents`);
+    const parts = [f.name];
+    try {
+      for (let i = 0; i < 30 && f.parents && f.parents[0]; i++) {
+        f = await GDrive.json(`files/${f.parents[0]}?fields=id,name,parents`);
+        if (!f.parents || !f.parents[0]) break;     // いちばん上（マイドライブ）は名前に入れない
+        parts.unshift(f.name);
+      }
+      return 'F:\\マイドライブ\\' + parts.join('\\');
+    } catch (e) { return parts[parts.length - 1]; }   // たどれなければ名前だけ（PC が名前で探す）
+  }
+
   function renderVoice() {
     renderFav();
     if (!GDrive.saved() || !loaded) { $('#vTodo').innerHTML = ''; $('#vDoneBox').hidden = true; return; }
@@ -356,6 +382,8 @@
     }
     if (act === 'favopen') { openFav.add(id); renderVoice(); return; }
     if (act === 'favclose') { openFav.delete(id); renderVoice(); return; }
+    if (act === 'pathopen') { openPath.add(id); renderVoice(); $('#p-' + id)?.focus(); return; }
+    if (act === 'pathclose') { openPath.delete(id); renderVoice(); return; }
     if (act === 'fix' || act === 'botsu') { openFix.set(id, act); renderVoice(); $('#t-' + id)?.focus(); return; }
     if (act === 'cancel') { openFix.delete(id); delete shotFiles[id]; renderVoice(); return; }
     if (act === 'refk' || act === 'refl' || act === 'refclear') {
@@ -373,6 +401,17 @@
       const v = favs.find(f => f.id === b.dataset.f); if (!v) return;
       patch = { status: 'ok', chosen: '☆' + v.rid + '_' + v.key, feedback: '', ref: null, fav: { id: v.id, work: v.work, role: v.role, label: v.label } };
     }
+    if (act === 'pathadopt') {
+      let raw = ($('#p-' + id).value || '').trim().replace(/^["']+|["']+$/g, '');
+      const er = $('#e-' + id), bad = t => { er.hidden = false; er.textContent = t; };
+      if (!raw) return bad('パスかドライブのリンクを貼ってね。');
+      if (/^https?:/i.test(raw)) {
+        try { const p = await drivePath(raw); if (!p) return bad('ドライブのファイルのリンク（/file/d/… の形）を貼ってね。'); raw = p; }
+        catch (err) { return bad('ドライブのリンクからファイルを探せなかった：' + err.message); }
+      }
+      if (!/\.(mp3|wav|m4a|ogg|flac)$/i.test(raw)) return bad('音のファイル（.mp3 / .wav など）を指定してね。');
+      patch = { status: 'ok', chosen: '指定', feedback: '', ref: null, path: raw };
+    }
     if (act === 'send') {
       const text = ($('#t-' + id).value || '').trim(), mode = openFix.get(id) === 'botsu' ? 'botsu' : 'fix';
       const f = refs[id], ref = mode === 'fix' && f && f.key ? { key: f.key, line: f.line || 0, text: f.text || '' } : null;
@@ -383,8 +422,8 @@
     b.disabled = true; const label = b.textContent; b.textContent = '送ってるよ…';
     try {
       await answer(id, patch);
-      openFix.delete(id); openFav.delete(id); delete drafts[id]; ls.set('cg_drafts', drafts); delete shotFiles[id]; delete refs[id]; ls.set('cg_refs', refs);
-      toast(act === 'reopen' ? '確認待ちにもどしたよ' : act === 'favadopt' ? '⭐ お気に入りの声で決めたよ' : 'ボスに届けたよ');
+      openFix.delete(id); openFav.delete(id); openPath.delete(id); delete drafts[id]; ls.set('cg_drafts', drafts); delete shotFiles[id]; delete refs[id]; ls.set('cg_refs', refs);
+      toast(act === 'reopen' ? '確認待ちにもどしたよ' : act === 'favadopt' ? '⭐ お気に入りの声で決めたよ' : act === 'pathadopt' ? '📂 その声で決めたよ（作り直さないよ）' : 'ボスに届けたよ');
       renderVoice(); banner();
     } catch (err) {
       b.disabled = false; b.textContent = label;

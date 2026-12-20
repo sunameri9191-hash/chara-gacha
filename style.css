@@ -262,3 +262,6 @@ details.old{margin-top:6px}details.old summary{font-size:13px;color:var(--mut);c
 .kreq small{display:block;margin-top:4px;color:var(--mut)}
 .kreq.locked{border-style:dashed;background:transparent}
 .kreq textarea{width:100%;box-sizing:border-box;margin-bottom:6px}
+.pathopen{border:1px solid #6aa9a0;background:#eef8f6;color:#2f6f66;border-radius:10px;height:36px;padding:0 12px;font-size:14px}
+.pathpick{background:#eef8f6;border:1px solid #b5ddd6;border-radius:12px;padding:8px 10px;margin-top:8px}
+.pathpick textarea{width:100%;box-sizing:border-box;font-size:13px}
