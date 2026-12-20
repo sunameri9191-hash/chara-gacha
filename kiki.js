@@ -5,6 +5,8 @@
 //   言い回し・読みの付箋は、その場で行の下に行なおしの箱（gyou.js）を開く
 // 2026-12-17 夜 ナソ「聞くタブに行なおしタブをまとめて」：ナソ用／YouTube 用の切りかえ、行ごとの ✂、
 //   上に聞きくらべ待ち・頼んだ行。ナソ用は 目次\nasu_<作品>.json と <作品>\mp3\<章>.mp3（展開・流れの付箋は YouTube 用だけ）
+// 2026-12-20 ナソ「どの端末でも同じチェックに」：付箋・聞き終わった章の✓・続きの位置を、付箋_<作品>.json で端末をまたいでそろえる。
+//   開いたとき・↻・アプリに戻ったときに読んで混ぜ、変えたら4秒後に書き戻す。項目ごとに「変えた時刻」を持ち、新しい方が勝つ（はがした・外したも残る）
 window.Kiki = (function () {
   const $ = s => document.querySelector(s);
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -18,7 +20,8 @@ window.Kiki = (function () {
   if (!VER[sel.ver]) sel.ver = 'yt';
   const notes = ls.get('cg_kikiNotes', {});   // 作品（ナソ用は「ナソ用:作品」）→ { "章_行": {kind, memo, text, role, at, sent, gyou} }
   const doneCh = ls.get('cg_kikiDone', {});   // 同じ鍵 → { 章: true }
-  let editing = null, follow = true, cur = -1, audioKey = '', saveTimer = 0;
+  let editing = null, follow = true, cur = -1, audioKey = '';
+  const saveTimers = {};
   const blobs = new Map();
   const toast = m => { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 2600); };
   const local = () => { const d = new Date(Date.now() - new Date().getTimezoneOffset() * 6e4); return d.toISOString().replace('T', ' ').slice(0, 19); };
@@ -37,6 +40,7 @@ window.Kiki = (function () {
     try {
       if (!idx || force) { $('#kSum').textContent = '読みこみ中…'; idx = await readJson(DIR + '/目次.json'); details = {}; }
       if (!status || force) status = await readJson(DIR + '/聞いてチェック.json').catch(() => null);
+      pull(force || !lastPull);   // 待たずに描く。ほかの端末の分が混ざったら描き直す
       Gyou.load();
       if (!works().length && worksOf(sel.ver === 'yt' ? 'nasu' : 'yt').length) sel.ver = sel.ver === 'yt' ? 'nasu' : 'yt';
       const ws = works();
@@ -181,7 +185,8 @@ window.Kiki = (function () {
         <div class="vrow kbar"><button class="mini" data-kact="back">⏪ 5秒</button><button class="send" data-kact="mark">✋ ここ気になる</button></div>`;
       const a = box.querySelector('audio');
       a.addEventListener('timeupdate', onTime);
-      a.addEventListener('ended', () => { (doneCh[nk()] ||= {})[sel.ch] = true; ls.set('cg_kikiDone', doneCh); const p = ls.get('cg_kikiPos', {}); delete p[k]; ls.set('cg_kikiPos', p); render(); document.getElementById('kEnd')?.scrollIntoView({ block: 'center', behavior: 'smooth' }); toast('この章は聞き終わったよ。下の「次の章へ」で続けられるよ'); });
+      a.addEventListener('pause', () => { if (a.ended || audioKey !== k) return; const p = ls.get('cg_kikiPos', {}); p[k] = a.currentTime; ls.set('cg_kikiPos', p); persist(); });
+      a.addEventListener('ended', () => { (doneCh[nk()] ||= {})[sel.ch] = true; ls.set('cg_kikiDone', doneCh); const p = ls.get('cg_kikiPos', {}); delete p[k]; ls.set('cg_kikiPos', p); persist(); render(); document.getElementById('kEnd')?.scrollIntoView({ block: 'center', behavior: 'smooth' }); toast('この章は聞き終わったよ。下の「次の章へ」で続けられるよ'); });
       const at = ls.get('cg_kikiPos', {})[k];
       if (at) a.currentTime = at;
     } catch (e) { box.innerHTML = `<small class="err">${esc(e.message)}</small> <button class="mini" data-kact="reaudio">もう一度</button>`; }
@@ -212,18 +217,124 @@ window.Kiki = (function () {
     document.querySelector('.kedit')?.scrollIntoView({ block: 'center' });
   }
   function headCount() { const keep = editing; render(); editing = keep; }
-  function persist() {
-    ls.set('cg_kikiNotes', notes);
-    clearTimeout(saveTimer); const work = nk();
-    saveTimer = setTimeout(() => backup(work).catch(() => { }), 4000);
+  function persist(work = nk()) {
+    ls.set('cg_kikiNotes', notes); ls.set('cg_kikiDone', doneCh);
+    stamp3(work);
+    clearTimeout(saveTimers[work]);
+    saveTimers[work] = setTimeout(() => { delete saveTimers[work]; sync(work).catch(() => { }); }, 4000);
   }
-  // 付箋の控えをドライブにも（スマホを替えても残るように。PC は読まない）
-  async function backup(work) {
+
+  // ---------- 端末をまたいでそろえる（2026-12-20）----------
+  // ドライブの My Drive 直下「聞いてチェック」の 付箋_<作品>.json（PC は読まない）
+  //   { work, at, notes, done, pos:{章:秒}, meta:{ n:{行:時刻}, d:{章:時刻}, p:{章:時刻} } }  時刻は変えた・消したときの ms
+  const meta = ls.get('cg_kikiMeta', {});   // 鍵 → 上の meta と同じ形（この端末の分）
+  const snap = ls.get('cg_kikiSnap', {});   // 鍵 → { n, d, p } 前にくらべたときの中身（どこが変わったか見つける用）
+  const T3 = ['n', 'd', 'p'];
+  const posPre = w => w.startsWith('ナソ用:') ? `nasu/${w.slice(4)}/` : `${w}/`;   // ak() と同じ形
+  function posOf(w) {
+    const all = ls.get('cg_kikiPos', {}), pre = posPre(w), o = {};
+    for (const [k, v] of Object.entries(all)) if (k.startsWith(pre) && /^\d+$/.test(k.slice(pre.length))) o[k.slice(pre.length)] = v;
+    return o;
+  }
+  function setPos(w, o) {
+    const all = ls.get('cg_kikiPos', {}), pre = posPre(w);
+    for (const k of Object.keys(all)) if (k.startsWith(pre) && /^\d+$/.test(k.slice(pre.length))) delete all[k];
+    for (const [c, v] of Object.entries(o)) all[pre + c] = v;
+    ls.set('cg_kikiPos', all);
+  }
+  const cur3 = w => ({ n: notes[w] || {}, d: doneCh[w] || {}, p: posOf(w) });
+  const canon = v => JSON.stringify(v, (k, x) => x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) : x);
+  const copy = v => JSON.parse(JSON.stringify(v));
+  // 前とくらべて変わった所（付けた・直した・はがした）に、いまの時刻を付ける
+  function stamp3(w) {
+    const c = cur3(w), s = snap[w] || {}, m = (meta[w] ||= {}), now = Date.now();
+    for (const t of T3) {
+      m[t] ||= {}; const st = s[t] || {};
+      for (const k of new Set([...Object.keys(c[t]), ...Object.keys(st)])) if (canon(c[t][k]) !== canon(st[k])) m[t][k] = now;
+    }
+    snap[w] = copy(c); ls.set('cg_kikiSnap', snap); ls.set('cg_kikiMeta', meta);
+  }
+  // ドライブの中身 r と混ぜる。新しく変えた方が勝つ。どちらも時刻がない（前の版の控え）ときは、ある方を残す
+  function merge3(w, r) {
+    stamp3(w);
+    const c = cur3(w), m = meta[w], rm = r.meta || {};
+    const rv = { n: r.notes || {}, d: r.done || {}, p: r.pos || {} };
+    const out = copy(c);
+    for (const t of T3) {
+      const rmt = rm[t] || {};
+      for (const k of new Set([...Object.keys(c[t]), ...Object.keys(rv[t]), ...Object.keys(m[t]), ...Object.keys(rmt)])) {
+        const lt = m[t][k] || 0, rt = rmt[k] || 0, has = k in rv[t];
+        if (rt > lt) { if (has) out[t][k] = rv[t][k]; else delete out[t][k]; m[t][k] = rt; }
+        else if (rt === lt && !(k in c[t]) && has) out[t][k] = rv[t][k];
+      }
+    }
+    const changed = canon(out) !== canon(c);
+    if (changed) {
+      if (Object.keys(out.n).length) notes[w] = out.n; else delete notes[w];
+      if (Object.keys(out.d).length) doneCh[w] = out.d; else delete doneCh[w];
+      setPos(w, out.p);
+      ls.set('cg_kikiNotes', notes); ls.set('cg_kikiDone', doneCh);
+    }
+    snap[w] = copy(out); ls.set('cg_kikiSnap', snap); ls.set('cg_kikiMeta', meta);
+    return { changed, push: canon(out) !== canon(rv) || canon(m) !== canon(rm) };
+  }
+  const fileName = w => `付箋_${w.replace(':', '_')}.json`;
+  // 1作品ぶん：ドライブを読んで混ぜてから、ちがっていれば書く（ほかの端末の変更を消さないように）
+  const syncing = {};
+  function sync(w) { return (syncing[w] = (syncing[w] || Promise.resolve()).then(() => syncNow(w)).catch(() => { })); }
+  async function syncNow(w) {
+    if (!GDrive.saved()) return;
+    const dir = await GDrive.myFolder(OUT_DIR, 'cg_kikiDir'), ids = ls.get('cg_kikiFiles', {});
+    let id = ids[w], r = null;
+    if (!id) id = (await GDrive.child(dir, fileName(w)))?.id;
+    if (id) r = await GDrive.media(id).catch(() => null);
+    const res = merge3(w, r && r.work === w ? r : {});
+    if (res.changed) refresh();
+    if (id && r && !res.push) { ids[w] = id; ls.set('cg_kikiFiles', ids); return; }
+    const body = JSON.stringify({ work: w, at: local(), notes: notes[w] || {}, done: doneCh[w] || {}, pos: posOf(w), meta: meta[w] || {} }, null, 1);
+    if (id) { try { await GDrive.update(id, body); ids[w] = id; ls.set('cg_kikiFiles', ids); return; } catch { } }
+    ids[w] = await GDrive.upload(dir, fileName(w), body); ls.set('cg_kikiFiles', ids);
+  }
+  // 全部の作品：フォルダの 付箋_*.json を読んで混ぜる（前に読んでから変わったファイルだけ）。この端末にしかない作品は書き出す
+  let pulling = null, lastPull = 0;
+  function pull(force) {
+    if (!GDrive.saved()) return Promise.resolve();
+    if (pulling) return pulling;
+    if (!force && Date.now() - lastPull < 30000) return Promise.resolve();
+    lastPull = Date.now();
+    return (pulling = pullNow().catch(() => { }).finally(() => { pulling = null; }));
+  }
+  async function pullNow() {
     const dir = await GDrive.myFolder(OUT_DIR, 'cg_kikiDir');
-    const ids = ls.get('cg_kikiFiles', {}), body = JSON.stringify({ work, at: local(), notes: notes[work] || {}, done: doneCh[work] || {} }, null, 1);
-    if (ids[work]) { try { await GDrive.update(ids[work], body); return; } catch { } }
-    ids[work] = await GDrive.upload(dir, `付箋_${work.replace(':', '_')}.json`, body); ls.set('cg_kikiFiles', ids);
+    const fs = (await GDrive.list(dir, " and name contains '付箋_'")).sort((a, b) => String(b.modifiedTime).localeCompare(String(a.modifiedTime)));
+    const ids = ls.get('cg_kikiFiles', {}), seen = ls.get('cg_kikiSeen', {}), got = new Set(), push = new Set();
+    let changed = false;
+    for (const f of fs) {
+      if (seen[f.id] === f.modifiedTime && Object.values(ids).includes(f.id)) { got.add(Object.keys(ids).find(k => ids[k] === f.id)); continue; }
+      const r = await GDrive.media(f.id).catch(() => null);
+      seen[f.id] = f.modifiedTime;
+      if (!r?.work) continue;
+      if (got.has(r.work) && ids[r.work] !== f.id) { const res = merge3(r.work, r); changed ||= res.changed; push.add(r.work); continue; }   // 同じ作品のファイルが2つ：古い方も混ぜる
+      got.add(r.work); if (!ids[r.work]) ids[r.work] = f.id;
+      const res = merge3(r.work, r); changed ||= res.changed; if (res.push) push.add(r.work);
+    }
+    ls.set('cg_kikiFiles', ids); ls.set('cg_kikiSeen', seen);
+    const mine = new Set([...Object.keys(notes), ...Object.keys(doneCh)]);
+    for (const k of Object.keys(ls.get('cg_kikiPos', {}))) { const m = k.match(/^(nasu\/)?(.+)\/(\d+)$/); if (m) mine.add(m[1] ? 'ナソ用:' + m[2] : m[2]); }
+    for (const w of mine) if (!got.has(w)) push.add(w);
+    if (changed) refresh();
+    for (const w of push) await sync(w);
   }
+  // ほかの端末の分が混ざったら描き直す（付箋を書いている最中はそっとしておく）
+  function refresh() {
+    if ($('#v-kiki').hidden || !idx || editing !== null || document.activeElement?.matches?.('#v-kiki textarea')) return;
+    render();
+  }
+  // アプリにもどったら読む・離れるときは待っている書き戻しをすぐやる
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { for (const [w, t] of Object.entries(saveTimers)) { clearTimeout(t); delete saveTimers[w]; sync(w); } return; }
+    if (!$('#v-kiki').hidden) pull(false);
+  });
   async function sendFlow(b) {
     const flow = Object.entries(wn()).filter(([, n]) => n.kind === 'flow' && !n.sent);
     if (!flow.length || sel.ver !== 'yt') return;
