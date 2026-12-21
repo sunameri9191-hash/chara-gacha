@@ -37,12 +37,50 @@ window.Kiki = (function () {
   const kinds = () => sel.ver === 'yt' ? KIND : { word: KIND.word, read: KIND.read };
   async function readJson(path) { const f = await GDrive.byPath(path); return f ? GDrive.media(f.id, 'json') : null; }
 
+  // ---------- 番号の付け直し（2026-12-21）----------
+  // 作品番号を 01〜47 の通し番号に付け直した（lore 音声作品_番号の対応表.md）。この端末に残っている付箋・聞き終わり・続きの位置・
+  // えらんでいた作品が古い番号の名前（「41獣人の里と…」など）のままだと、作品をえらぶ欄と合わないので、目次の名前に読みかえる。
+  // 番号を外した題名で 1つだけ合うときだけ読みかえる（同じ題名が2つあれば触らない）。
+  const bare = s => String(s || '').replace(/^\[[^\]]*\]/, '').replace(/^\d+/, '').trim();
+  let renMap = null;
+  function ren(w) {   // 作品名（「ナソ用:」付きも）→ いまの名前
+    if (!renMap || !w) return w;
+    const pre = w.startsWith('ナソ用:') ? 'ナソ用:' : '', n = w.slice(pre.length);
+    return pre + (renMap.get(n) || n);
+  }
+  function migrate() {
+    const names = new Set((idx?.works || []).map(x => x.name)), byTitle = new Map();
+    for (const n of names) { const t = bare(n); byTitle.set(t, byTitle.has(t) ? null : n); }
+    renMap = new Map();
+    const look = n => { if (!n || names.has(n)) return; const m = byTitle.get(bare(n)); if (m) renMap.set(n, m); };
+    const raw = w => w.startsWith('ナソ用:') ? w.slice(4) : w;
+    for (const w of [...Object.keys(notes), ...Object.keys(doneCh), ...Object.keys(meta), ...Object.keys(snap), ...Object.keys(ls.get('cg_kikiFiles', {}))]) look(raw(w));
+    for (const k of Object.keys(ls.get('cg_kikiPos', {}))) { const m = k.match(/^(?:nasu\/)?(.+)\/\d+$/); if (m) look(m[1]); }
+    look(sel.work);
+    if (!renMap.size) return;
+    const moveObj = (o, mergeFn) => { let ch = false; for (const k of Object.keys(o)) { const nk2 = ren(k); if (nk2 === k) continue; o[nk2] = k in o && nk2 in o ? mergeFn(o[k], o[nk2]) : o[k]; delete o[k]; ch = true; } return ch; };
+    const both = (a, b) => ({ ...a, ...b });
+    const metaMax = (a, b) => { const o = {}; for (const t of T3) { o[t] = { ...(a[t] || {}) }; for (const [k, v] of Object.entries(b[t] || {})) o[t][k] = Math.max(o[t][k] || 0, v); } return o; };
+    moveObj(notes, both); moveObj(doneCh, both); moveObj(meta, metaMax);
+    for (const k of Object.keys(snap)) if (ren(k) !== k) { delete snap[k]; snap[ren(k)] = {}; }   // 次の stamp3 で、読みかえた分を「いま変えた」とみなしてドライブへ書き戻す
+    const pos = ls.get('cg_kikiPos', {});
+    for (const k of Object.keys(pos)) { const m = k.match(/^(nasu\/)?(.+)\/(\d+)$/); if (m && renMap.has(m[2])) { const nk2 = `${m[1] || ''}${renMap.get(m[2])}/${m[3]}`; if (!(nk2 in pos)) pos[nk2] = pos[k]; delete pos[k]; } }
+    const files = ls.get('cg_kikiFiles', {}); for (const k of Object.keys(files)) if (ren(k) !== k) { if (!files[ren(k)]) files[ren(k)] = files[k]; delete files[k]; }
+    const all = ls.get('cg_kikiAll', {}); moveObj(all, (a, b) => b || a);
+    const reqs = ls.get('cg_kikiReqs', {}); for (const r of Object.values(reqs)) if (r?.key) r.key = ren(r.key);
+    if (renMap.has(sel.work)) { sel.work = renMap.get(sel.work); saveSel(); }
+    ls.set('cg_kikiNotes', notes); ls.set('cg_kikiDone', doneCh); ls.set('cg_kikiMeta', meta); ls.set('cg_kikiSnap', snap);
+    ls.set('cg_kikiPos', pos); ls.set('cg_kikiFiles', files); ls.set('cg_kikiAll', all); ls.set('cg_kikiReqs', reqs);
+    ls.set('cg_kikiSeen', {});   // ドライブの 付箋_*.json を全部読み直して、古い名前の中身も読みかえて混ぜる
+    for (const w of new Set([...renMap.values()])) { for (const v of ['', 'ナソ用:']) if (notes[v + w] || doneCh[v + w]) stamp3(v + w); }
+  }
+
   async function load(force) {
     const hd = document.querySelector('header'); if (hd) document.documentElement.style.setProperty('--hh', hd.offsetHeight + 'px');
     if (!GDrive.saved()) { $('#kSum').innerHTML = '<button class="mini login" data-act="login">🔑 Google でログイン</button>'; $('#kHead').innerHTML = $('#kList').innerHTML = $('#kBox').innerHTML = $('#kPick').innerHTML = $('#kBook').innerHTML = ''; return; }
     if (busy) return; busy = true;
     try {
-      if (!idx || force) { $('#kSum').textContent = '読みこみ中…'; idx = await readJson(DIR + '/目次.json'); details = {}; }
+      if (!idx || force) { $('#kSum').textContent = '読みこみ中…'; idx = await readJson(DIR + '/目次.json'); details = {}; migrate(); }
       if (!status || force) { status = await readJson(DIR + '/聞いてチェック.json').catch(() => null); lastStatus = Date.now(); }
       if (!kimari || force) kimari = await readJson(DIR + '/決まったこと.json').catch(() => null) || {};
       pull(force || !lastPull);   // 待たずに描く。ほかの端末の分が混ざったら描き直す
@@ -397,7 +435,7 @@ window.Kiki = (function () {
     let id = ids[w], r = null;
     if (!id) id = (await GDrive.child(dir, fileName(w)))?.id;
     if (id) r = await GDrive.media(id).catch(() => null);
-    const res = merge3(w, r && r.work === w ? r : {});
+    const res = merge3(w, r && ren(r.work) === w ? r : {});
     if (res.changed) refresh();
     if (id && r && !res.push) { ids[w] = id; ls.set('cg_kikiFiles', ids); return; }
     const body = JSON.stringify({ work: w, at: local(), notes: notes[w] || {}, done: doneCh[w] || {}, pos: posOf(w), meta: meta[w] || {} }, null, 1);
@@ -423,6 +461,7 @@ window.Kiki = (function () {
       const r = await GDrive.media(f.id).catch(() => null);
       seen[f.id] = f.modifiedTime;
       if (!r?.work) continue;
+      r.work = ren(r.work);   // 古い番号の名前で書かれたファイルも、いまの名前で混ぜる
       if (got.has(r.work) && ids[r.work] !== f.id) { const res = merge3(r.work, r); changed ||= res.changed; push.add(r.work); continue; }   // 同じ作品のファイルが2つ：古い方も混ぜる
       got.add(r.work); if (!ids[r.work]) ids[r.work] = f.id;
       const res = merge3(r.work, r); changed ||= res.changed; if (res.push) push.add(r.work);
