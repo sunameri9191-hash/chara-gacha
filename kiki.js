@@ -11,6 +11,10 @@
 //   全部の章に✓ → 「🛠 ボスに修正を依頼」で「聞いてチェック」に 修正依頼_<id>.json を置く。PC のボスが拾って、展開・言い回し・読みを全部直す（白あんには回さない）
 //   付箋の段階：🟡チェック中 → 🔵直し中 → 🟠確認待ち → 🟢確認OK。ボスは _行なおし/聞いてチェック.json の req に進み具合を書く
 //   🟠 の行は上の「最終チェック」にしまってある（開くと確認待ちの行だけ並ぶ）。聞いて「これでOK」か「まだ直したい」（🟡に戻る）
+// 2026-12-23 ナソ「販売用のチェックは、かぶる所が多いから、本当に必要なところだけ分かるように」：
+//   販売用は、同じ作品の YouTube 用・ナソ用の目次と、章ごとに並び（役＋文）をくらべる。くらべるのは端末の中だけ。
+//   add＝YouTube 用に無い行（差し込んだ所）／fresh＝どちらの版にも無い行（声が新しい行）／seam＝行が抜けただけのつなぎ目。
+//   見せ方は3つ（差し込んだ所／声が新しい行だけ／全部）。それ以外はたたんで、再生も飛ばす。まったく同じ章は聞かなくてよい（✓ と同じあつかい）
 window.Kiki = (function () {
   const $ = s => document.querySelector(s);
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -85,7 +89,7 @@ window.Kiki = (function () {
     if (!GDrive.saved()) { $('#kSum').innerHTML = '<button class="mini login" data-act="login">🔑 Google でログイン</button>'; $('#kHead').innerHTML = $('#kList').innerHTML = $('#kBox').innerHTML = $('#kPick').innerHTML = $('#kBook').innerHTML = ''; return; }
     if (busy) return; busy = true;
     try {
-      if (!idx || force) { $('#kSum').textContent = '読みこみ中…'; idx = await readJson(DIR + '/目次.json'); details = {}; migrate(); }
+      if (!idx || force) { $('#kSum').textContent = '読みこみ中…'; idx = await readJson(DIR + '/目次.json'); details = {}; bases = {}; migrate(); }
       if (!status || force) { status = await readJson(DIR + '/聞いてチェック.json').catch(() => null); lastStatus = Date.now(); }
       if (!kimari || force) kimari = await readJson(DIR + '/決まったこと.json').catch(() => null) || {};
       pull(force || !lastPull);   // 待たずに描く。ほかの端末の分が混ざったら描き直す
@@ -95,9 +99,15 @@ window.Kiki = (function () {
       if (!ws.length) { $('#kSum').textContent = 'まだ聞ける作品がないよ'; return; }
       if (!ws.find(w => w.name === sel.work)) { sel.work = ws[0].name; sel.ch = 0; }
       const w = ws.find(w => w.name === sel.work);
-      if (!w.chs.find(c => c.ch === sel.ch)) sel.ch = w.chs[0]?.ch || 0;
+      const fresh0 = !w.chs.find(c => c.ch === sel.ch);
+      if (fresh0) sel.ch = w.chs[0]?.ch || 0;
       saveSel();
       if (force || !details[dk()]) details[dk()] = await readJson(`${DIR}/目次/${sel.ver}_${sel.work}.json`);
+      if (sel.ver === 'seijin' && !bases[sel.work]) {   // くらべる相手。読めなければ今までどおり全部出す
+        const [yt, nasu] = await Promise.all(['yt', 'nasu'].map(v => readJson(`${DIR}/目次/${v}_${sel.work}.json`).catch(() => null)));
+        bases[sel.work] = { yt, nasu }; if (details[dk()]) delete details[dk()]._diff;
+      }
+      if (fresh0) { const c = w.chs.find(c => !isDone(c.ch)); if (c) { sel.ch = c.ch; saveSel(); } }   // 開いたら、まだ聞いていない章から
       render(); loadAudio();
     } catch (e) { $('#kSum').innerHTML = `<span class="err">${esc(e.message)}</span> <button class="mini" data-kact="reload">↻</button>`; }
     finally { busy = false; }
@@ -108,6 +118,77 @@ window.Kiki = (function () {
   const times = () => details[dk()]?.ts?.[String(sel.ch)] || [];
   const ak = () => `${AP[sel.ver]}${sel.work}/${sel.ch}`;   // 音と続きの位置の鍵
   const chNotes = ch => Object.entries(wn()).filter(([k]) => +k.split('_')[0] === ch);
+
+  // ---------- 新しい所だけ（2026-12-23・販売用）----------
+  let bases = {}, focus = ls.get('cg_kikiFocus', 'add');   // bases：作品 → { yt, nasu }（くらべる相手の目次）
+  const openSkip = new Set();   // 開いてある「もう聞いた」のかたまり（作品_章_始まりの行）
+  // a の行のうち、b の並びに無い行。cut＝b の行だけが抜けた所（その次の行の番号）
+  function lineDiff(a, b) {
+    const key = l => l.r + '\t' + l.t, A = a.map(key), B = b.map(key), n = A.length, m = B.length;
+    const T = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
+    for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) T[i][j] = A[i] === B[j] ? T[i + 1][j + 1] + 1 : Math.max(T[i + 1][j], T[i][j + 1]);
+    const add = new Set(), cut = new Set(); let i = 0, j = 0, gap = false;
+    while (i < n) {
+      if (j < m && A[i] === B[j]) { if (gap && !add.has(i - 1)) cut.add(i); gap = false; i++; j++; }
+      else if (j < m && T[i][j + 1] > T[i + 1][j]) { gap = true; j++; }
+      else add.add(i++);
+    }
+    if (j < m && n && !add.has(n - 1)) cut.add(n);
+    return { add, cut };
+  }
+  // 章のちがい。くらべられないとき（ほかの版・YouTube 用の目次が無い）は null ＝ 今までどおり全部出す
+  function diffOf(ch, w = sel.work, v = sel.ver) {
+    const d = details[`${v}_${w}`], b = bases[w];
+    if (v !== 'seijin' || !d?.chs || !b?.yt?.chs) return null;
+    const c = (d._diff ||= {}); if (c[ch]) return c[ch];
+    const a = d.chs[String(ch)] || [], { add, cut } = lineDiff(a, b.yt.chs[String(ch)] || []);
+    let fresh = null;
+    if (b.nasu?.chs) { const x = lineDiff(a, b.nasu.chs[String(ch)] || []).add; fresh = new Set([...add].filter(i => x.has(i))); }
+    return (c[ch] = { n: a.length, add, fresh, cut, same: !add.size && !cut.size, keep: {} });
+  }
+  const hasFresh = () => !!bases[sel.work]?.nasu?.chs;
+  const mode = () => focus === 'new' && !hasFresh() ? 'add' : focus;
+  // その見せ方で聞く行。つなぎ目を確かめられるよう、前後の行も残す
+  function keepOf(ch, md = mode()) {
+    const f = diffOf(ch); if (!f || md === 'all') return null;
+    if (f.keep[md]) return f.keep[md];
+    const k = new Set(), put = (from, to) => { for (let i = Math.max(0, from); i <= Math.min(f.n - 1, to); i++) k.add(i); };
+    if (md === 'add') for (const i of f.add) put(i - 2, i + 2);
+    else {
+      for (const i of f.fresh) put(i - 1, i + 1);
+      for (const i of f.add) { if (!f.add.has(i - 1)) put(i - 1, i); if (!f.add.has(i + 1)) put(i, i + 1); }
+    }
+    for (const i of f.cut) put(i - 2, i + 1);
+    return (f.keep[md] = k);
+  }
+  const sameCh = (ch, w, v) => !!diffOf(ch, w, v)?.same;
+  const isDone = (ch, w = sel.work, v = sel.ver) => !!doneCh[nk(w, v)]?.[ch] || sameCh(ch, w, v);
+  // たたんである行のかたまり [始まり, 終わり]（付箋・✂・開いてある行は、たたまない）
+  function skipsOf(ch) {
+    const k = keepOf(ch), out = []; if (!k) return out;
+    const nn = wn(), n = diffOf(ch).n, show = i => k.has(i) || nn[`${ch}_${i}`] || editing === i || Gyou.isOpen(i) || Gyou.chip(i);
+    for (let i = 0; i < n; i++) { if (show(i)) continue; const s = i; while (i + 1 < n && !show(i + 1)) i++; out.push([s, i]); }
+    return out;
+  }
+  const skipKey = (ch, s) => `${sel.work}_${ch}_${s}`;
+  const skipAt = i => skipsOf(sel.ch).find(([s, e]) => i >= s && i <= e && !openSkip.has(skipKey(sel.ch, s)));
+  const mmss = s => s >= 3600 ? `${Math.floor(s / 3600)}時間${Math.round(s % 3600 / 60)}分` : `${Math.max(1, Math.round(s / 60))}分`;
+  // その見せ方で聞く長さ（秒）
+  function secOf(md) {
+    const d = details[dk()]; let sum = 0;
+    for (const c of works().find(x => x.name === sel.work)?.chs || []) {
+      const t = d?.ts?.[String(c.ch)] || [], k = keepOf(c.ch, md);
+      if (!k) sum += t[t.length - 1] || 0; else for (const i of k) sum += Math.max(0, (t[i + 1] ?? t[i]) - t[i]) || 0;
+    }
+    return sum;
+  }
+  function renderFocus(w) {
+    if (!w || !diffOf(sel.ch)) return '';
+    const need = w.chs.filter(c => !sameCh(c.ch)), md = mode();
+    const b = (k, t) => `<button class="opt" data-kact="focus" data-m="${k}" aria-pressed="${md === k}">${t}<small>約${mmss(secOf(k))}</small></button>`;
+    const how = { add: 'YouTube 用に無い行と、その前後2行だけを続けて流すよ。', new: '🆕 声を新しく作った行・つなぎ目と、その前後1行だけを続けて流すよ。ナソ用と同じ声の行は飛ばすね。', all: '全部の行を、飛ばさずに流すよ。' };
+    return `<div class="kfocus"><b>${need.length ? `聞くのは ${need.length}章だけでOK` : 'YouTube 用とまったく同じ。聞かなくてOK'}</b><div class="vrow">${b('add', '差し込んだ所')}${hasFresh() ? b('new', '🆕 声が新しい行') : ''}${b('all', '全部')}</div><small class="vnote">${how[md]}</small></div>`;
+  }
 
   // ---------- 付箋の段階（2026-12-20）----------
   const ST4 = { wait: ['🟡', 'チェック中'], doing: ['🔵', '直し中'], check: ['🟠', '確認待ち'], ok: ['🟢', '確認OK'] };
@@ -137,7 +218,7 @@ window.Kiki = (function () {
   const stChip = (k, n) => { const x = stInfo(k, n); return `<span class="chip st-${x.s}">${ST4[x.s][0]}${ST4[x.s][1]}${x.s === 'doing' && x.who ? '（' + esc(x.who) + '）' : ''}</span>`; };
   const checkCount = (w, v, ch) => Object.entries(notes[nk(w, v)] || {}).filter(([k, n]) => (ch === undefined || +k.split('_')[0] === ch) && stOf(k, n, w, v) === 'check').length;
   const reqTargets = () => Object.entries(wn()).filter(([k, n]) => stOf(k, n) === 'wait');
-  function allDone() { const w = works().find(x => x.name === sel.work); return !!w && w.chs.length > 0 && w.chs.every(c => doneCh[nk()]?.[c.ch]); }
+  function allDone() { const w = works().find(x => x.name === sel.work); return !!w && w.chs.length > 0 && w.chs.every(c => isDone(c.ch)); }
   // 2026-12-21 ナソ「Duet と決めたことを、チェックシートに分かる形で」：_行なおし/決まったこと.json（作品名 → 決まったこと①〜）を
   //   作品の上に「📌 決まったこと」でしまっておく。▶ でその行へ（YouTube 用だけ。ナソ用は行の番号がちがう）
   let kimari = null, kimariOpen = false;
@@ -158,7 +239,7 @@ window.Kiki = (function () {
   let finalOpen = false;
   function renderFinal() {
     const w = works().find(x => x.name === sel.work); if (!w) { $('#kFinal').innerHTML = ''; return; }
-    const tg = reqTargets(), left = w.chs.filter(c => !doneCh[nk()]?.[c.ch]).length;
+    const tg = reqTargets(), left = w.chs.filter(c => !isDone(c.ch)).length;
     let h = renderKimari();
     if (tg.length && !left) h += `<div class="kreq"><textarea id="kAll" rows="2" placeholder="ボスへ全体のひとこと（なくてもいい）">${esc(ls.get('cg_kikiAll', {})[nk()] || '')}</textarea><button class="send" data-kact="req"${sending ? ' disabled' : ''}>${sending ? '送ってるよ…' : `🛠 ボスに修正を依頼（付箋 ${tg.length}枚）`}</button><small>全部の章を聞き終わったから頼めるよ。展開・流れも言い回し・読みも、ボスがまとめて直して声を作り直すね。直ったら 🟠確認待ち になるよ。</small></div>`;
     else if (tg.length) h += `<div class="kreq locked"><small>全部の章に ✓ が付いたら「🛠 ボスに修正を依頼」が押せるよ（あと ${left}章・付箋 ${tg.length}枚）</small></div>`;
@@ -223,12 +304,14 @@ window.Kiki = (function () {
     $('#kSum').innerHTML = (g.waiting ? `✂ 聞きくらべ待ち <b class="count">${g.waiting}</b> 行（すぐ下）。` : '') + (cc ? `🟠 確認待ち <b class="count">${cc}</b> 行（すぐ下）。` : '') + `聞きながら「✋ ここ気になる」、直したい行は ✂。付箋 <b class="count">${all.length}</b>${open ? `（まだ渡していない ${open}）` : ''}${all.length ? ' <button class="mini" data-kact="box">付箋のまとめ ↓</button>' : ''} <button class="mini" data-kact="reload">↻</button>`;
     let h = `<div class="vrow gver">${['yt', 'nasu', 'seijin'].filter(v => worksOf(v).length).map(v => `<button class="opt" data-kact="ver" data-v="${v}" aria-pressed="${sel.ver === v}">${VER[v]}</button>`).join('')}</div>`;
     h += `<select class="gsel" data-ksel="work">${ws.map(x => {
-      const n = Object.keys(notes[nk(x.name)] || {}).length, d = Object.keys(doneCh[nk(x.name)] || {}).length, c = checkCount(x.name, sel.ver);
+      const n = Object.keys(notes[nk(x.name)] || {}).length, d = x.chs.filter(c => isDone(c.ch, x.name)).length, c = checkCount(x.name, sel.ver);
       return `<option value="${esc(x.name)}" ${x.name === sel.work ? 'selected' : ''}>${esc(x.name)}（${d}/${x.chs.length}章${n ? `・付箋${n}` : ''}${c ? `・確認待ち${c}` : ''}）${x.busy ? `（${esc(x.busy)}）` : ''}</option>`;
     }).join('')}</select>`;
+    h += renderFocus(w);
     if (w) h += `<div class="wtabs gch">${w.chs.map(c => {
       const n = chNotes(c.ch).length, d = doneCh[nk()]?.[c.ch], cc = checkCount(sel.work, sel.ver, c.ch);
-      return `<button class="mini${c.ch === sel.ch ? ' on' : ''}" data-kact="ch" data-c="${c.ch}">${d ? '✓ ' : ''}${esc(c.title)}${n ? ` <b class="kn">${n}</b>` : ''}${cc ? ` <b class="kn st-check">🟠${cc}</b>` : ''}</button>`;
+      const f = diffOf(c.ch), same = f?.same;
+      return `<button class="mini${c.ch === sel.ch ? ' on' : ''}${same ? ' ksame' : ''}" data-kact="ch" data-c="${c.ch}">${d ? '✓ ' : ''}${esc(c.title)}${same ? ' <small>同じ</small>' : f ? ` <small class="kadd">＋${f.add.size}行</small>` : ''}${n ? ` <b class="kn">${n}</b>` : ''}${cc ? ` <b class="kn st-check">🟠${cc}</b>` : ''}</button>`;
     }).join('')}</div>`;
     if (w?.busy) h += `<p class="err">この作品はいま${esc(w.busy)}。終わるまで ✂ の作り直しはできないよ（聞くのと付箋はできる）。</p>`;
     $('#kHead').innerHTML = h;
@@ -248,14 +331,30 @@ window.Kiki = (function () {
     if (d === undefined) { $('#kList').innerHTML = '<p class="empty2">読みこみ中…</p>'; return; }
     if (!d) { $('#kList').innerHTML = '<p class="empty2">この作品のセリフ一覧が見つからない。↻ で読み直してね</p>'; return; }
     const done = doneCh[nk()]?.[sel.ch];
-    let h = `<div class="vrow kdone"><button class="mini${done ? ' on' : ''}" data-kact="done">${done ? '✓ この章は聞き終わった' : '☐ この章を聞き終わった'}</button>
+    const f = diffOf(sel.ch), foc = f && mode() !== 'all', skips = new Map(skipsOf(sel.ch).map(([s, e]) => [s, e]));
+    let h = '';
+    if (foc && f.same) { const nx = w?.chs.find(c => !isDone(c.ch)); h += `<div class="kreq locked ksameb"><b>この章は YouTube 用とまったく同じ。聞かなくてOK</b>${nx ? `<button class="send" data-kact="ch" data-c="${nx.ch}">▶ 聞く章へ<small>${esc(nx.title)}</small></button>` : ''}</div>`; }
+    h += `<div class="vrow kdone"><button class="mini${done ? ' on' : ''}" data-kact="done">${done ? '✓ この章は聞き終わった' : '☐ この章を聞き終わった'}</button>
       <label class="kfollow"><input type="checkbox" data-kfollow ${follow ? 'checked' : ''}> いまの行についていく</label></div>`;
     if (!ts.length) h += '<p class="vnote">この章は行の時刻がまだないので、行をタップしても飛べないよ（PC が目次を作り直すと出る）</p>';
-    h += `<ol class="glines klines">${ls_.map(l => {
+    let hideTo = -1;
+    h += `<ol class="glines klines${foc ? ' kfoc' : ''}">${ls_.map(l => {
+      let pre = '';
+      if (l.i <= hideTo) return '';
+      if (skips.has(l.i)) {
+        const e = skips.get(l.i), op = openSkip.has(skipKey(sel.ch, l.i));
+        pre = `<li class="kskip"><button class="mini" data-kact="skip" data-i="${l.i}">${op ? '▾ たたむ' : '▸ 開く'}（${mode() === 'new' ? 'YouTube 用かナソ用と同じ' : 'もう聞いた・YouTube 用と同じ'} ${e - l.i + 1}行）</button></li>`;
+        if (!op) { hideTo = e; return pre; }
+      }
+      const isAdd = f?.add.has(l.i), isNew = f?.fresh?.has(l.i);
+      if (f && isAdd && !f.add.has(l.i - 1)) pre += '<li class="kseam">↓ ここから差し込んだ所</li>';
+      else if (f && !isAdd && f.add.has(l.i - 1)) pre += '<li class="kseam end">↑ 差し込みはここまで</li>';
+      else if (f?.cut.has(l.i)) pre += '<li class="kseam end">✂ ここで YouTube 用の行を抜いた</li>';
+      const dc = f ? (isNew ? ' kfresh' : isAdd ? ' kins' : ' kold') : '';
       const n = nn[`${sel.ch}_${l.i}`], st = n ? stOf(`${sel.ch}_${l.i}`, n) : '';
       const tag = n ? stChip(`${sel.ch}_${l.i}`, n) + ` <span class="chip ${KCLS[n.kind] || ''}">✋${n.kind ? KIND[n.kind] : ''}${n.sent ? '・送った' : n.gyou ? '・行なおしへ' : ''}</span>` : '';
       const fo = Gyou.isOpen(l.i);
-      let li = `<li class="gline kline${l.i === cur ? ' now' : ''}${n ? ' marked st-' + st : ''}${fo ? ' open' : ''}" data-kact="line" data-i="${l.i}"><button class="kfix${fo ? ' on' : ''}" data-kact="fix" data-i="${l.i}" aria-label="この行を直す">✂</button><span class="grole">${esc(l.r)}</span>${tag}${Gyou.chip(l.i)}<span class="gtext">${esc(l.t).replace(/^(\[[^\]]*\])/, '<small class="ktag">$1</small>')}</span>${n?.memo ? `<small class="vnote">メモ：${esc(n.memo)}</small>` : ''}</li>`;
+      let li = pre + `<li class="gline kline${dc}${l.i === cur ? ' now' : ''}${n ? ' marked st-' + st : ''}${fo ? ' open' : ''}" data-kact="line" data-i="${l.i}"><button class="kfix${fo ? ' on' : ''}" data-kact="fix" data-i="${l.i}" aria-label="この行を直す">✂</button><span class="grole">${esc(l.r)}</span>${isNew ? '<span class="chip knew">🆕 声が新しい</span>' : ''}${tag}${Gyou.chip(l.i)}<span class="gtext">${esc(l.t).replace(/^(\[[^\]]*\])/, '<small class="ktag">$1</small>')}</span>${n?.memo ? `<small class="vnote">メモ：${esc(n.memo)}</small>` : ''}</li>`;
       if (editing === l.i) li += editBox(l, n);
       li += Gyou.box(l);
       return li;
@@ -267,7 +366,8 @@ window.Kiki = (function () {
   function nextCh() {
     const ws = works(), w = ws.find(x => x.name === sel.work); if (!w) return null;
     const k = w.chs.findIndex(c => c.ch === sel.ch);
-    if (k >= 0 && k < w.chs.length - 1) return { work: w.name, ch: w.chs[k + 1].ch, title: w.chs[k + 1].title };
+    const nx = k < 0 ? null : w.chs.slice(k + 1).find(c => mode() === 'all' || !sameCh(c.ch));   // まったく同じ章は飛ばす
+    if (nx) return { work: w.name, ch: nx.ch, title: nx.title };
     const nw = ws[ws.indexOf(w) + 1];
     return nw?.chs?.length ? { work: nw.name, ch: nw.chs[0].ch, title: `${nw.name}・${nw.chs[0].title}`, other: true } : null;
   }
@@ -345,11 +445,30 @@ window.Kiki = (function () {
         <div class="vrow kbar"><button class="mini" data-kact="back">⏪ 5秒</button><button class="send" data-kact="mark">✋ ここ気になる</button></div>`;
       const a = box.querySelector('audio');
       a.addEventListener('timeupdate', onTime);
-      a.addEventListener('pause', () => { if (a.ended || audioKey !== k) return; const p = ls.get('cg_kikiPos', {}); p[k] = a.currentTime; ls.set('cg_kikiPos', p); persist(); });
-      a.addEventListener('ended', () => { (doneCh[nk()] ||= {})[sel.ch] = true; ls.set('cg_kikiDone', doneCh); const p = ls.get('cg_kikiPos', {}); delete p[k]; ls.set('cg_kikiPos', p); persist(); render(); document.getElementById('kEnd')?.scrollIntoView({ block: 'center', behavior: 'smooth' }); toast('この章は聞き終わったよ。下の「次の章へ」で続けられるよ'); });
+      a.addEventListener('play', () => skipOn(a));
+      a.addEventListener('pause', () => { if (a.ended || audioKey !== k) return; if (finished === k) { finished = ''; return; } const p = ls.get('cg_kikiPos', {}); p[k] = a.currentTime; ls.set('cg_kikiPos', p); persist(); });
+      a.addEventListener('ended', () => finish(k));
       const at = ls.get('cg_kikiPos', {})[k];
       if (at) a.currentTime = at;
     } catch (e) { box.innerHTML = `<small class="err">${esc(e.message)}</small> <button class="mini" data-kact="reaudio">もう一度</button>`; }
+  }
+  // 章を聞き終わった
+  let finished = '';
+  function finish(k) {
+    (doneCh[nk()] ||= {})[sel.ch] = true; ls.set('cg_kikiDone', doneCh);
+    const p = ls.get('cg_kikiPos', {}); delete p[k]; ls.set('cg_kikiPos', p); posT = Date.now();
+    persist(); render(); document.getElementById('kEnd')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    toast('この章は聞き終わったよ。下の「次の章へ」で続けられるよ');
+  }
+  // 流している所が「もう聞いた」行なら、次の聞く行へ飛ぶ。もう無ければ、その章は聞き終わり。飛んだら true
+  function skipOn(a) {
+    if (a.paused || !times().length) return false;
+    const i = lineAt(a.currentTime), sk = i >= 0 && !diffOf(sel.ch)?.same && skipAt(i); if (!sk) return false;
+    const ts = times();
+    if (sk[1] + 1 < ts.length) { a.currentTime = ts[sk[1] + 1]; return true; }
+    finished = audioKey; a.pause();
+    a.currentTime = sk[0] > 0 && skipAt(0) ? ts[skipAt(0)[1] + 1] : 0;   // もう一度流すときは、最初の聞く行から
+    finish(audioKey); return true;
   }
   function lineAt(t) {
     const ts = times(); let lo = 0, hi = ts.length - 1, r = -1;
@@ -358,7 +477,8 @@ window.Kiki = (function () {
   }
   let posT = 0;
   function onTime(e) {
-    const a = e.target, i = lineAt(a.currentTime);
+    const a = e.target; if (skipOn(a)) return;
+    const i = lineAt(a.currentTime);
     if (Date.now() - posT > 3000) { posT = Date.now(); const p = ls.get('cg_kikiPos', {}); p[audioKey] = a.currentTime; ls.set('cg_kikiPos', p); }
     if (i === cur) return;
     document.querySelector('.kline.now')?.classList.remove('now');
@@ -525,7 +645,8 @@ window.Kiki = (function () {
     seek(i);
   }
   function seek(i) {
-    const t = times()[i], a = audio();
+    const t = times()[i], a = audio(), sk = skipAt(i);
+    if (sk) { openSkip.add(skipKey(sel.ch, sk[0])); renderList(); }   // たたんである行へ飛ぶときは開く
     const li = document.querySelector(`.kline[data-i="${i}"]`); li?.scrollIntoView({ block: 'center' });
     if (a && t !== undefined) { a.currentTime = t; a.play().catch(() => { }); }
   }
@@ -546,6 +667,8 @@ window.Kiki = (function () {
       if (a === 'reaudio') { audioKey = ''; blobs.delete(ak()); loadAudio(); return; }
       if (a === 'ver') { if (sel.ver === b.dataset.v) return; sel.ver = b.dataset.v; sel.work = ''; sel.ch = 0; editing = null; Gyou.close(); saveSel(); load(); return; }
       if (a === 'fix') { const i = +b.dataset.i; if (Gyou.isOpen(i)) { Gyou.close(); renderList(); return; } openFix(i); return; }
+      if (a === 'focus') { focus = b.dataset.m; ls.set('cg_kikiFocus', focus); openSkip.clear(); render(); return; }
+      if (a === 'skip') { const k = skipKey(sel.ch, +b.dataset.i); if (!openSkip.delete(k)) openSkip.add(k); renderList(); return; }
       if (a === 'ch') { sel.ch = +b.dataset.c; editing = null; Gyou.close(); saveSel(); render(); loadAudio(); window.scrollTo({ top: 0 }); return; }
       if (a === 'line') {
         const i = +b.dataset.i;
