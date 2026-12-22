@@ -155,36 +155,44 @@ window.Kiki = (function () {
     const w = works().find(x => x.name === sel.work); if (!w) { $('#kFinal').innerHTML = ''; return; }
     const tg = reqTargets(), left = w.chs.filter(c => !doneCh[nk()]?.[c.ch]).length;
     let h = renderKimari();
-    if (tg.length && !left) h += `<div class="kreq"><textarea id="kAll" rows="2" placeholder="ボスへ全体のひとこと（なくてもいい）">${esc(ls.get('cg_kikiAll', {})[nk()] || '')}</textarea><button class="send" data-kact="req">🛠 ボスに修正を依頼（付箋 ${tg.length}枚）</button><small>全部の章を聞き終わったから頼めるよ。展開・流れも言い回し・読みも、ボスがまとめて直して声を作り直すね。直ったら 🟠確認待ち になるよ。</small></div>`;
+    if (tg.length && !left) h += `<div class="kreq"><textarea id="kAll" rows="2" placeholder="ボスへ全体のひとこと（なくてもいい）">${esc(ls.get('cg_kikiAll', {})[nk()] || '')}</textarea><button class="send" data-kact="req"${sending ? ' disabled' : ''}>${sending ? '送ってるよ…' : `🛠 ボスに修正を依頼（付箋 ${tg.length}枚）`}</button><small>全部の章を聞き終わったから頼めるよ。展開・流れも言い回し・読みも、ボスがまとめて直して声を作り直すね。直ったら 🟠確認待ち になるよ。</small></div>`;
     else if (tg.length) h += `<div class="kreq locked"><small>全部の章に ✓ が付いたら「🛠 ボスに修正を依頼」が押せるよ（あと ${left}章・付箋 ${tg.length}枚）</small></div>`;
+    else {   // 新しく頼む付箋がないとき：依頼ずみの印だけ出す
+      const c = { doing: 0, check: 0, ok: 0 }; for (const [k, n] of Object.entries(wn())) if (n.req) c[stOf(k, n)]++;
+      if (c.doing || c.check || c.ok) h += `<div class="kreq locked"><small>${c.doing ? '🛠 依頼ずみ' : '✅ 直し済み'}（${[c.doing && `🔵直し中 ${c.doing}枚`, c.check && `🟠確認待ち ${c.check}枚`, c.ok && `🟢確認OK ${c.ok}枚`].filter(Boolean).join('・')}）。新しく付箋を付けると、また頼めるよ</small></div>`;
+    }
     const ent = Object.entries(wn()).map(([k, n]) => [k, n, stInfo(k, n)]).filter(x => x[2].s === 'check')
       .sort((a, b) => { const [x, y] = [a[0].split('_').map(Number), b[0].split('_').map(Number)]; return x[0] - y[0] || x[1] - y[1]; });
     // ふだんはしまっておき、チェック漏れを探すときだけ開く（2026-12-20 ナソ要望）。開け閉めは finalOpen で覚えて、描き直しても勝手に閉じない。
     if (ent.length) h += `<details class="kfinal"${finalOpen ? ' open' : ''}><summary>🟠 最終チェック：確認待ち ${ent.length}行</summary><p class="vnote">直ったところだよ。聞いて「これでOK」なら 🟢、まだなら「まだ直したい」で 🟡 に戻して、また依頼してね。</p>${ent.map(([k, n, x]) => {
       const [ch, i] = k.split('_').map(Number), title = w.chs.find(c => c.ch === ch)?.title || `第${ch}章`;
       return `<div class="krow"><small>${esc(title)} ${+i + 1}行 ${esc(n.role || '')}</small> <span class="gtext">${esc(n.text)}</span>${n.memo ? `<small class="vnote">メモ：${esc(n.memo)}</small>` : ''}${x.note ? `<small class="vnote">${esc(x.who || '')}：${esc(x.note)}</small>` : ''}
-        <div class="vrow"><button class="mini" data-kact="go" data-k="${k}">▶ 聞く</button><button class="send" data-kact="okfix" data-k="${k}">🟢 これでOK</button><button class="mini" data-kact="again" data-k="${k}">🟡 まだ直したい</button></div></div>`;
+        <div class="vrow"><button class="mini" data-kact="go" data-k="${n.now || k}">▶ 聞く</button><button class="send" data-kact="okfix" data-k="${k}">🟢 これでOK</button><button class="mini" data-kact="again" data-k="${k}">🟡 まだ直したい</button></div></div>`;
     }).join('')}</details>`;
     $('#kFinal').innerHTML = h;
     $('#kFinal .kfinal')?.addEventListener('toggle', e => { finalOpen = e.target.open; });
     $('#kFinal .kkimari')?.addEventListener('toggle', e => { kimariOpen = e.target.open; });
   }
+  let sending = false;   // 送っている間は、描き直されてもボタンを押せないままにする（二重の依頼よけ）
   async function sendReq(b) {
-    const tg = reqTargets(), w = works().find(x => x.name === sel.work);
+    if (sending) return;
+    const tg = reqTargets(), w = works().find(x => x.name === sel.work), key = nk();
     if (!tg.length || !w || !allDone()) return;
     if (!confirm(`付箋 ${tg.length}枚の直しを、ボスにまとめて頼むね。いい？`)) return;
-    b.disabled = true; b.textContent = '送ってるよ…';
+    sending = true; b.disabled = true; b.textContent = '送ってるよ…';
+    try {
     const id = stamp() + '_' + Math.random().toString(36).slice(2, 6);
-    const body = { id, type: '修正依頼', ver: sel.ver, work: sel.work, key: nk(), at: local(), memo: ($('#kAll')?.value || '').trim(),
+    const body = { id, type: '修正依頼', ver: sel.ver, work: sel.work, key, at: local(), memo: ($('#kAll')?.value || '').trim(),
       chapters: w.chs.map(c => ({ ch: c.ch, title: c.title })),
       notes: tg.map(([k, n]) => { const [ch, i] = k.split('_').map(Number); return { key: k, ch, i, kind: n.kind || '', role: n.role || '', text: n.text || '', memo: n.memo || '', again: n.again || '' }; }) };
     const dir = await GDrive.myFolder(OUT_DIR, 'cg_kikiDir');
     await GDrive.upload(dir, `修正依頼_${id}.json`, JSON.stringify(body, null, 1));
-    for (const [, n] of tg) n.req = id;
-    const all = ls.get('cg_kikiAll', {}); delete all[nk()]; ls.set('cg_kikiAll', all);
-    const s = ls.get('cg_kikiReqs', {}); s[id] = { id, key: nk(), at: body.at, n: tg.length }; ls.set('cg_kikiReqs', s);
-    persist(); render();
+    for (const [k] of tg) if (notes[key]?.[k]) notes[key][k].req = id;   // 送っている間に混ぜ直されていても、いまの付箋に印を付ける
+    const all = ls.get('cg_kikiAll', {}); delete all[key]; ls.set('cg_kikiAll', all);
+    const s = ls.get('cg_kikiReqs', {}); s[id] = { id, key, at: body.at, n: tg.length }; ls.set('cg_kikiReqs', s);
+    sending = false; persist(key); render();
     toast('ボスに頼んだよ。直ったところは 🟠確認待ち で上に出るね');
+    } finally { sending = false; }
   }
   // 🟡 に戻す：前の頼みは hist に残す
   function again(k) {
@@ -402,9 +410,13 @@ window.Kiki = (function () {
     snap[w] = copy(c); ls.set('cg_kikiSnap', snap); ls.set('cg_kikiMeta', meta);
   }
   // ドライブの中身 r と混ぜる。新しく変えた方が勝つ。どちらも時刻がない（前の版の控え）ときは、ある方を残す
+  // 2026-12-22：PC で作った付箋（Duet より）の時刻が9時間先になっていて、「依頼ずみ」の印が古い中身で消されていた。
+  //   先の時刻は「いちばん古い」とみなす。依頼の印（req）は、同じ付箋なら時刻で負けても消さない（🟡 に戻したものは hist にあるので除く）
+  const past = m => { const lim = Date.now() + 6e5; for (const t of T3) for (const k of Object.keys(m?.[t] || {})) if (m[t][k] > lim) m[t][k] = 1; return m; };
+  const keepReq = (x, y) => x && y?.req && !x.req && x.at === y.at && x.text === y.text && !(x.hist || []).some(h => h.req === y.req) ? { ...x, req: y.req, ...(y.now ? { now: y.now } : {}) } : x;
   function merge3(w, r) {
-    stamp3(w);
-    const c = cur3(w), m = meta[w], rm = r.meta || {};
+    past(meta[w]); stamp3(w);
+    const c = cur3(w), m = meta[w], rm = past(copy(r.meta || {}));
     const rv = { n: r.notes || {}, d: r.done || {}, p: r.pos || {} };
     const out = copy(c);
     for (const t of T3) {
@@ -413,6 +425,7 @@ window.Kiki = (function () {
         const lt = m[t][k] || 0, rt = rmt[k] || 0, has = k in rv[t];
         if (rt > lt) { if (has) out[t][k] = rv[t][k]; else delete out[t][k]; m[t][k] = rt; }
         else if (rt === lt && !(k in c[t]) && has) out[t][k] = rv[t][k];
+        if (t === 'n' && out.n[k]) out.n[k] = keepReq(keepReq(out.n[k], c.n[k]), rv.n[k]);
       }
     }
     const changed = canon(out) !== canon(c);
@@ -423,7 +436,7 @@ window.Kiki = (function () {
       ls.set('cg_kikiNotes', notes); ls.set('cg_kikiDone', doneCh);
     }
     snap[w] = copy(out); ls.set('cg_kikiSnap', snap); ls.set('cg_kikiMeta', meta);
-    return { changed, push: canon(out) !== canon(rv) || canon(m) !== canon(rm) };
+    return { changed, push: canon(out) !== canon(rv) || canon(m) !== canon(r.meta || {}) };
   }
   const fileName = w => `付箋_${w.replace(':', '_')}.json`;
   // 1作品ぶん：ドライブを読んで混ぜてから、ちがっていれば書く（ほかの端末の変更を消さないように）
