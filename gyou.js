@@ -156,6 +156,8 @@ window.Gyou = (function () {
     return `<div class="gbook"><div class="vtop"><span class="work">${esc(VER[it.ver])}・${esc(it.work)}・第${it.ch}章 ${it.i + 1}行${it.role ? `（${esc(it.role)}）` : ''}</span><span class="chip ${cls}">${esc(it.state === '送った' ? 'PC に届くのを待ってる' : it.state)}</span></div>
       <div class="gtext">${esc(it.text)}</div>${changed ? `<small class="vnote">もとは：${esc(it.text_old)}</small>` : ''}${it.note ? `<small class="vnote">${esc(it.note)}</small>` : ''}</div>`;
   }
+  // もう一回作る（2026-12-23 ナソの希望）。ナソの音の聞きくらべと、種で声が決まっている役（案1つ）には出さない
+  const canAgain = it => (it.cands || []).length > 1 && !it.cands.some(x => x.key === 'mine');
   function pickCard(it) {
     const done = picked[it.id], changed = it.text && it.text !== it.text_old;
     const c = k => `<div class="cand${done === k ? ' picked' : ''}"><div class="lab"><b>${k === 'now' ? 'いまの声' : k === 'mine' ? 'ナソの音' : '案' + k.slice(1)}</b>
@@ -163,8 +165,8 @@ window.Gyou = (function () {
         <div class="play" data-gplay="${esc(it.id)}_${k}"><button class="mini" data-gact="gplay" data-id="${esc(it.id)}" data-k="${k}">▶ 聞く</button></div></div>`;
     return `<article class="card vcard"><div class="vtop"><b>✂ ${esc(it.role || '')}</b><span class="work">${esc(VER[it.ver])}・${esc(it.work)}・第${it.ch}章 ${it.i + 1}行</span></div>
       <div class="gtext">${esc(it.text)}</div>${changed ? `<small class="vnote">もとは：${esc(it.text_old)}</small>` : ''}${it.note ? `<small class="vnote">${esc(it.note)}</small>` : ''}
-      ${done ? `<p class="breply">${done === 'now' ? 'いまのままにするよ' : '差し替えて章をつなぎ直してるよ（1〜2分）。できたら ↻ で聞き直せるよ'}</p>` : ''}
-      <div class="cands">${(it.cands || []).map(x => c(x.key)).join('')}${c('now')}</div></article>`;
+      ${done ? `<p class="breply">${done === 'now' ? 'いまのままにするよ' : done === 'again' ? '🔁 新しい案を作ってもらってるよ。できたらここに出るね' : '差し替えて章をつなぎ直してるよ（1〜2分）。できたら ↻ で聞き直せるよ'}</p>` : ''}
+      <div class="cands">${(it.cands || []).map(x => c(x.key)).join('')}${c('now')}</div>${canAgain(it) && !done ? `<div class="vrow"><button class="mini" data-gact="again" data-id="${esc(it.id)}">🔁 もう一回作る（新しい案を3つ）</button></div>` : ''}</article>`;
   }
 
   async function play(id, k, box) {
@@ -193,6 +195,19 @@ window.Gyou = (function () {
     const dr = ls.get('cg_gyouDraft', {}); delete dr[`${key()}_${ctx.ch}_${i}`]; ls.set('cg_gyouDraft', dr);
     open = null; changed(true); tick();
     toast('ボスに頼んだよ。案ができたら上に出るね');
+  }
+  // 同じ行・同じ文言で新しい頼みを送り、前の案は「いまのまま」で片づける（PC 側のしくみは変えていない）
+  async function again(id) {
+    const o = book.find(x => x.id === id); if (!o) return;
+    const nid = stamp() + '_' + Math.random().toString(36).slice(2, 6);
+    const body = { id: nid, ver: o.ver, work: o.work, ch: o.ch, i: o.i, role: o.role, text_old: o.text_old, text: o.text, at: local() };
+    const dir = await GDrive.myFolder(REQ_DIR, 'cg_gyouDir');
+    await GDrive.upload(dir, `頼み_${nid}.json`, JSON.stringify(body, null, 1));
+    sent[nid] = body; ls.set('cg_gyouSent', sent);
+    picked[id] = 'again'; ls.set('cg_gyouPicked', picked);
+    changed(true); tick();
+    await GDrive.upload(dir, `えらぶ_${id}_${stamp()}.json`, JSON.stringify({ id, pick: 'now', at: new Date().toISOString() }));
+    toast('もう一回頼んだよ。新しい案ができたら上に出るね');
   }
   async function pick(id, k) {
     const dir = await GDrive.myFolder(REQ_DIR, 'cg_gyouDir');
@@ -230,6 +245,10 @@ window.Gyou = (function () {
       }
       if (a === 'close') { close(); changed(true); return; }
       if (a === 'make') { b.disabled = true; b.textContent = '送ってるよ…'; await make(+b.dataset.i); return; }
+      if (a === 'again') {
+        if (!confirm('新しい案を3つ作り直すね。いま出ている案は消えるよ。いい？')) return;
+        b.disabled = true; b.textContent = '送ってるよ…'; await again(b.dataset.id); return;
+      }
       if (a === 'pick') {
         if (b.dataset.k !== 'now' && !confirm('この声に差し替えて、章をつなぎ直すね。いい？')) return;
         b.disabled = true; await pick(b.dataset.id, b.dataset.k); return;
