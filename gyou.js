@@ -10,7 +10,7 @@ window.Gyou = (function () {
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const { ls } = GDrive;
   const DIR = '_行なおし', REQ_DIR = '行なおしの頼み';
-  const VER = { nasu: 'ナソ用', yt: 'YouTube 用' };
+  const VER = { nasu: 'ナソ用', yt: 'YouTube 用', seijin: '販売用' };
   const ST = { '送った': 'pend', '待ち': 'pend', '作り中': 'pend', 'えらび待ち': 'pick', '差し替え済み': 'ok', 'やめた': 'ok', '失敗': 'ng' };
 
   let book = [], ctx = { ver: 'yt', work: '', ch: 0, lines: [], busy: '' }, open = null, timer = 0;

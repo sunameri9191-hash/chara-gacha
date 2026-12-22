@@ -19,7 +19,12 @@ window.Kiki = (function () {
   const KIND = { word: '言い回し', flow: '展開・流れ', read: '読み・声' };
   const KCLS = { word: 'fix', flow: 'pending', read: 'ok' };
 
-  const VER = { yt: 'YouTube 用', nasu: 'ナソ用' };
+  const VER = { yt: 'YouTube 用', nasu: 'ナソ用', seijin: '販売用' };
+  // 版ごとの、付箋の鍵の頭・音と続きの位置の鍵の頭（フォルダは目次の dir があればそれ。2026-12-22 販売用を足した）
+  const NP = { yt: '', nasu: 'ナソ用:', seijin: '販売用:' }, AP = { yt: '', nasu: 'nasu/', seijin: 'seijin/' };
+  const verOf = w => w.startsWith(NP.nasu) ? 'nasu' : w.startsWith(NP.seijin) ? 'seijin' : 'yt';   // 付箋の鍵 → 版
+  const POSRE = /^(nasu\/|seijin\/)?(.+)\/(\d+)$/;
+  const verOfPos = a => a === AP.nasu ? 'nasu' : a === AP.seijin ? 'seijin' : 'yt';
   let idx = null, details = {}, status = null, sel = ls.get('cg_kikiSel', { ver: 'yt', work: '', ch: 0 }), busy = false;
   if (!VER[sel.ver]) sel.ver = 'yt';
   const notes = ls.get('cg_kikiNotes', {});   // 作品（ナソ用は「ナソ用:作品」）→ { "章_行": {kind, memo, text, role, at, sent, gyou} }
@@ -31,7 +36,7 @@ window.Kiki = (function () {
   const local = () => { const d = new Date(Date.now() - new Date().getTimezoneOffset() * 6e4); return d.toISOString().replace('T', ' ').slice(0, 19); };
   const stamp = () => new Date().toISOString().replace(/[-:]/g, '').slice(0, 15);
   const saveSel = () => ls.set('cg_kikiSel', sel);
-  const nk = (w = sel.work, v = sel.ver) => v === 'yt' ? w : 'ナソ用:' + w;   // 付箋・聞き終わりの鍵（YouTube 用は前のまま）
+  const nk = (w = sel.work, v = sel.ver) => NP[v] + w;   // 付箋・聞き終わりの鍵（YouTube 用は前のまま）
   const wn = () => (notes[nk()] ||= {});
   const dk = () => `${sel.ver}_${sel.work}`;
   const kinds = () => sel.ver === 'yt' ? KIND : { word: KIND.word, read: KIND.read };
@@ -45,7 +50,7 @@ window.Kiki = (function () {
   let renMap = null;
   function ren(w) {   // 作品名（「ナソ用:」付きも）→ いまの名前
     if (!renMap || !w) return w;
-    const pre = w.startsWith('ナソ用:') ? 'ナソ用:' : '', n = w.slice(pre.length);
+    const pre = NP[verOf(w)], n = w.slice(pre.length);
     return pre + (renMap.get(n) || n);
   }
   function migrate() {
@@ -53,9 +58,9 @@ window.Kiki = (function () {
     for (const n of names) { const t = bare(n); byTitle.set(t, byTitle.has(t) ? null : n); }
     renMap = new Map();
     const look = n => { if (!n || names.has(n)) return; const m = byTitle.get(bare(n)); if (m) renMap.set(n, m); };
-    const raw = w => w.startsWith('ナソ用:') ? w.slice(4) : w;
+    const raw = w => w.slice(NP[verOf(w)].length);
     for (const w of [...Object.keys(notes), ...Object.keys(doneCh), ...Object.keys(meta), ...Object.keys(snap), ...Object.keys(ls.get('cg_kikiFiles', {}))]) look(raw(w));
-    for (const k of Object.keys(ls.get('cg_kikiPos', {}))) { const m = k.match(/^(?:nasu\/)?(.+)\/\d+$/); if (m) look(m[1]); }
+    for (const k of Object.keys(ls.get('cg_kikiPos', {}))) { const m = k.match(POSRE); if (m) look(m[2]); }
     look(sel.work);
     if (!renMap.size) return;
     const moveObj = (o, mergeFn) => { let ch = false; for (const k of Object.keys(o)) { const nk2 = ren(k); if (nk2 === k) continue; o[nk2] = k in o && nk2 in o ? mergeFn(o[k], o[nk2]) : o[k]; delete o[k]; ch = true; } return ch; };
@@ -64,7 +69,7 @@ window.Kiki = (function () {
     moveObj(notes, both); moveObj(doneCh, both); moveObj(meta, metaMax);
     for (const k of Object.keys(snap)) if (ren(k) !== k) { delete snap[k]; snap[ren(k)] = {}; }   // 次の stamp3 で、読みかえた分を「いま変えた」とみなしてドライブへ書き戻す
     const pos = ls.get('cg_kikiPos', {});
-    for (const k of Object.keys(pos)) { const m = k.match(/^(nasu\/)?(.+)\/(\d+)$/); if (m && renMap.has(m[2])) { const nk2 = `${m[1] || ''}${renMap.get(m[2])}/${m[3]}`; if (!(nk2 in pos)) pos[nk2] = pos[k]; delete pos[k]; } }
+    for (const k of Object.keys(pos)) { const m = k.match(POSRE); if (m && renMap.has(m[2])) { const nk2 = `${m[1] || ''}${renMap.get(m[2])}/${m[3]}`; if (!(nk2 in pos)) pos[nk2] = pos[k]; delete pos[k]; } }
     const files = ls.get('cg_kikiFiles', {}); for (const k of Object.keys(files)) if (ren(k) !== k) { if (!files[ren(k)]) files[ren(k)] = files[k]; delete files[k]; }
     const all = ls.get('cg_kikiAll', {}); moveObj(all, (a, b) => b || a);
     const reqs = ls.get('cg_kikiReqs', {}); for (const r of Object.values(reqs)) if (r?.key) r.key = ren(r.key);
@@ -72,7 +77,7 @@ window.Kiki = (function () {
     ls.set('cg_kikiNotes', notes); ls.set('cg_kikiDone', doneCh); ls.set('cg_kikiMeta', meta); ls.set('cg_kikiSnap', snap);
     ls.set('cg_kikiPos', pos); ls.set('cg_kikiFiles', files); ls.set('cg_kikiAll', all); ls.set('cg_kikiReqs', reqs);
     ls.set('cg_kikiSeen', {});   // ドライブの 付箋_*.json を全部読み直して、古い名前の中身も読みかえて混ぜる
-    for (const w of new Set([...renMap.values()])) { for (const v of ['', 'ナソ用:']) if (notes[v + w] || doneCh[v + w]) stamp3(v + w); }
+    for (const w of new Set([...renMap.values()])) { for (const v of Object.values(NP)) if (notes[v + w] || doneCh[v + w]) stamp3(v + w); }
   }
 
   async function load(force) {
@@ -85,7 +90,7 @@ window.Kiki = (function () {
       if (!kimari || force) kimari = await readJson(DIR + '/決まったこと.json').catch(() => null) || {};
       pull(force || !lastPull);   // 待たずに描く。ほかの端末の分が混ざったら描き直す
       Gyou.load();
-      if (!works().length && worksOf(sel.ver === 'yt' ? 'nasu' : 'yt').length) sel.ver = sel.ver === 'yt' ? 'nasu' : 'yt';
+      if (!works().length) sel.ver = ['yt', 'nasu', 'seijin'].find(v => worksOf(v).length) || sel.ver;
       const ws = works();
       if (!ws.length) { $('#kSum').textContent = 'まだ聞ける作品がないよ'; return; }
       if (!ws.find(w => w.name === sel.work)) { sel.work = ws[0].name; sel.ch = 0; }
@@ -101,7 +106,7 @@ window.Kiki = (function () {
   const works = () => worksOf(sel.ver);
   const lines = () => details[dk()]?.chs?.[String(sel.ch)] || [];
   const times = () => details[dk()]?.ts?.[String(sel.ch)] || [];
-  const ak = () => sel.ver === 'yt' ? `${sel.work}/${sel.ch}` : `nasu/${sel.work}/${sel.ch}`;   // 音と続きの位置の鍵
+  const ak = () => `${AP[sel.ver]}${sel.work}/${sel.ch}`;   // 音と続きの位置の鍵
   const chNotes = ch => Object.entries(wn()).filter(([k]) => +k.split('_')[0] === ch);
 
   // ---------- 付箋の段階（2026-12-20）----------
@@ -147,7 +152,7 @@ window.Kiki = (function () {
         <span class="gtext">${esc(it.text)}</span>
         ${it.places?.length ? `<div class="vrow kpl">${it.places.map(p => yt ? `<button class="mini" data-kact="go" data-k="${p.ch}_${p.i}">▶ ${esc(ttl(p.ch))} ${p.i + 1}行（${esc(p.kind)}）</button>` : `<small>${esc(ttl(p.ch))}（${esc(p.kind)}）</small>`).join('')}</div>` : ''}</div>`).join('')}
       ${k.nasu?.length ? `<p><b>ナソ用では</b></p>${li(k.nasu)}` : ''}${k.other?.length ? `<p><b>台本のほか</b></p>${li(k.other)}` : ''}${k.note?.length ? `<p><b>メモ</b></p>${li(k.note)}` : ''}
-      ${yt ? '' : '<p class="vnote">▶ の行の番号は YouTube 用のもの。ナソ用はボスが同じセリフを探して直すよ。</p>'}</details>`;
+      ${yt ? '' : '<p class="vnote">▶ の行の番号は YouTube 用のもの。ほかの版はボスが同じセリフを探して直すよ。</p>'}</details>`;
   }
   // 上：修正の依頼ボタンと、最終チェック（🟠確認待ちの行）
   let finalOpen = false;
@@ -216,7 +221,7 @@ window.Kiki = (function () {
     const g = renderTop(), cc = checkCount(sel.work, sel.ver);
     renderFinal();
     $('#kSum').innerHTML = (g.waiting ? `✂ 聞きくらべ待ち <b class="count">${g.waiting}</b> 行（すぐ下）。` : '') + (cc ? `🟠 確認待ち <b class="count">${cc}</b> 行（すぐ下）。` : '') + `聞きながら「✋ ここ気になる」、直したい行は ✂。付箋 <b class="count">${all.length}</b>${open ? `（まだ渡していない ${open}）` : ''}${all.length ? ' <button class="mini" data-kact="box">付箋のまとめ ↓</button>' : ''} <button class="mini" data-kact="reload">↻</button>`;
-    let h = `<div class="vrow gver">${['yt', 'nasu'].filter(v => worksOf(v).length).map(v => `<button class="opt" data-kact="ver" data-v="${v}" aria-pressed="${sel.ver === v}">${VER[v]}</button>`).join('')}</div>`;
+    let h = `<div class="vrow gver">${['yt', 'nasu', 'seijin'].filter(v => worksOf(v).length).map(v => `<button class="opt" data-kact="ver" data-v="${v}" aria-pressed="${sel.ver === v}">${VER[v]}</button>`).join('')}</div>`;
     h += `<select class="gsel" data-ksel="work">${ws.map(x => {
       const n = Object.keys(notes[nk(x.name)] || {}).length, d = Object.keys(doneCh[nk(x.name)] || {}).length, c = checkCount(x.name, sel.ver);
       return `<option value="${esc(x.name)}" ${x.name === sel.work ? 'selected' : ''}>${esc(x.name)}（${d}/${x.chs.length}章${n ? `・付箋${n}` : ''}${c ? `・確認待ち${c}` : ''}）${x.busy ? `（${esc(x.busy)}）` : ''}</option>`;
@@ -331,7 +336,7 @@ window.Kiki = (function () {
     try {
       let url = blobs.get(k);
       if (!url) {
-        const f = await GDrive.byPath(`${sel.ver === 'yt' ? 'YouTube版/' : ''}${sel.work}/mp3/${c.title}.mp3`);
+        const f = await GDrive.byPath(`${works().find(x => x.name === sel.work)?.dir || (sel.ver === 'yt' ? 'YouTube版/' : '') + sel.work}/mp3/${c.title}.mp3`);
         if (!f) { if (audioKey === k) box.innerHTML = '<p class="vnote">この章はいま声の作り直し待ち（mp3 がまだない）。できたら聞けるよ</p>'; return; }
         url = URL.createObjectURL(await GDrive.media(f.id, 'blob')); blobs.set(k, url);
       }
@@ -385,7 +390,7 @@ window.Kiki = (function () {
   const meta = ls.get('cg_kikiMeta', {});   // 鍵 → 上の meta と同じ形（この端末の分）
   const snap = ls.get('cg_kikiSnap', {});   // 鍵 → { n, d, p } 前にくらべたときの中身（どこが変わったか見つける用）
   const T3 = ['n', 'd', 'p'];
-  const posPre = w => w.startsWith('ナソ用:') ? `nasu/${w.slice(4)}/` : `${w}/`;   // ak() と同じ形
+  const posPre = w => `${AP[verOf(w)]}${w.slice(NP[verOf(w)].length)}/`;   // ak() と同じ形
   function posOf(w) {
     const all = ls.get('cg_kikiPos', {}), pre = posPre(w), o = {};
     for (const [k, v] of Object.entries(all)) if (k.startsWith(pre) && /^\d+$/.test(k.slice(pre.length))) o[k.slice(pre.length)] = v;
@@ -481,7 +486,7 @@ window.Kiki = (function () {
     }
     ls.set('cg_kikiFiles', ids); ls.set('cg_kikiSeen', seen);
     const mine = new Set([...Object.keys(notes), ...Object.keys(doneCh)]);
-    for (const k of Object.keys(ls.get('cg_kikiPos', {}))) { const m = k.match(/^(nasu\/)?(.+)\/(\d+)$/); if (m) mine.add(m[1] ? 'ナソ用:' + m[2] : m[2]); }
+    for (const k of Object.keys(ls.get('cg_kikiPos', {}))) { const m = k.match(POSRE); if (m) mine.add(NP[verOfPos(m[1])] + m[2]); }
     for (const w of mine) if (!got.has(w)) push.add(w);
     if (changed) refresh();
     for (const w of push) await sync(w);
