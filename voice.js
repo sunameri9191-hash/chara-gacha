@@ -39,7 +39,7 @@
     $('#starSw').hidden = t !== 'gacha';
     if (t === 'voice') loadVoice();
     if (t === 'prog') loadProg();
-    if (t === 'kiki') Kiki.load();
+    if (t === 'kiki') Kiki.open();
     banner();
     window.scrollTo({ top: 0 });
   }

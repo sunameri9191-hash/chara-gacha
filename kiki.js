@@ -92,8 +92,9 @@ window.Kiki = (function () {
       if (!idx || force) { $('#kSum').textContent = '読みこみ中…'; idx = await readJson(DIR + '/目次.json'); details = {}; bases = {}; migrate(); }
       if (!status || force) { status = await readJson(DIR + '/聞いてチェック.json').catch(() => null); lastStatus = Date.now(); }
       if (!kimari || force) kimari = await readJson(DIR + '/決まったこと.json').catch(() => null) || {};
-      pull(force || !lastPull);   // 待たずに描く。ほかの端末の分が混ざったら描き直す
+      const pulled = pull(force || !lastPull);   // 待たずに描く。ほかの端末の分が混ざったら描き直す
       Gyou.load();
+      if (pick) await pickOnOpen(pulled);
       if (!works().length) sel.ver = ['yt', 'nasu', 'seijin'].find(v => worksOf(v).length) || sel.ver;
       const ws = works();
       if (!ws.length) { $('#kSum').textContent = 'まだ聞ける作品がないよ'; return; }
@@ -112,6 +113,53 @@ window.Kiki = (function () {
     } catch (e) { $('#kSum').innerHTML = `<span class="err">${esc(e.message)}</span> <button class="mini" data-kact="reload">↻</button>`; }
     finally { busy = false; }
   }
+  // ---------- 開いたときの作品（2026-12-26 ナソ「最終チェックが途中の作品を、いつも最初に」）----------
+  // 途中＝🟠確認待ちがある／聞き始めたのに全部の章に✓が付いていない／全部聞いたのに 🟡 の付箋を渡していない
+  let pick = true, touched = false;
+  const open_ = () => { pick = true; load(); };
+  async function midCheck(w, v) {
+    const k = nk(w.name, v), ns = Object.entries(notes[k] || {});
+    if (checkCount(w.name, v)) return true;
+    const started = ns.length || Object.keys(doneCh[k] || {}).length || Object.keys(posOf(k)).length;
+    if (!started) return false;
+    if (ns.some(([key, n]) => stOf(key, n, w.name, v) === 'wait')) return true;
+    if (w.chs.every(c => doneCh[k]?.[c.ch])) return false;
+    if (v === 'seijin' && !bases[w.name]) {   // YouTube 用と同じ章は聞かなくてOKなので、くらべてから決める
+      const [own, yt, nasu] = await Promise.all(['seijin', 'yt', 'nasu'].map(x => readJson(`${DIR}/目次/${x}_${w.name}.json`).catch(() => null)));
+      if (own) details[`seijin_${w.name}`] = own;
+      bases[w.name] = { yt, nasu };
+    }
+    return !w.chs.every(c => isDone(c.ch, w.name, v));
+  }
+  // いま選んでいる作品が途中ならそのまま。ちがえば、途中の中でいちばん最近さわった作品にする。選び直したら true
+  async function pickWork() {
+    const now = worksOf(sel.ver).find(w => w.name === sel.work);
+    if (now && await midCheck(now, sel.ver)) return false;
+    const last = k => Math.max(0, ...T3.flatMap(t => Object.values(meta[k]?.[t] || {})));
+    const all = ['yt', 'nasu', 'seijin'].flatMap(v => worksOf(v).map(w => ({ v, w, at: last(nk(w.name, v)) }))).sort((a, b) => b.at - a.at);
+    for (const { v, w } of all) {
+      if (!await midCheck(w, v)) continue;
+      sel.ver = v; sel.work = w.name; sel.ch = 0; editing = null; Gyou.close(); saveSel();
+      return true;
+    }
+    return false;
+  }
+  async function pickOnOpen(pulled) {
+    if (audio() && !audio().paused) { pick = false; return; }   // 流している最中は動かさない
+    touched = false;
+    // ほかの端末の分を少しだけ待つ。間に合わなければ、届いたあと何もさわっていないときに選び直す
+    let ready = false;
+    await Promise.race([pulled.then(() => { ready = true; }), new Promise(r => setTimeout(r, 5000))]);
+    await pickWork(); pick = false;
+    if (ready) return;
+    const late = async () => {
+      if (busy) return setTimeout(late, 500);
+      if (!touched && !(audio() && !audio().paused) && await pickWork()) load();
+    };
+    pulled.then(late);
+  }
+  document.addEventListener('pointerdown', e => { if (e.target.closest?.('#v-kiki')) touched = true; }, true);
+
   const worksOf = v => (idx?.works || []).filter(w => w.ver === v);
   const works = () => worksOf(sel.ver);
   const lines = () => details[dk()]?.chs?.[String(sel.ch)] || [];
@@ -711,5 +759,5 @@ window.Kiki = (function () {
     render();
   });
 
-  return { load };
+  return { load, open: open_ };
 })();
