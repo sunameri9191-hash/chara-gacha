@@ -51,6 +51,12 @@ window.Gyou = (function () {
     return out.concat(book).sort((a, b) => String(b.at).localeCompare(String(a.at)));
   }
 
+  // 役の欄の「ナソ」は、画面では作品のヒロインの名前で出す（2026-12-27 ナソ）。台本・頼みの中身は「ナソ」のまま（声の配役がそれを使う）。
+  // ナソ用は音声でもナソと呼ぶので、そのまま。名前は _行なおし/ヒロインの名前.json（番号を外した題名 → 名前）
+  let heroes = {};
+  const setHeroes = m => { heroes = m || {}; };
+  const who = (role, work, ver) => (role === 'ナソ' && ver !== 'nasu' && heroes[String(work || '').replace(/^\d+_?/, '')]) || role || '';
+
   // ---------- 聞くタブに出す部品 ----------
   function setCtx(c) {
     if (c.ver !== ctx.ver || c.work !== ctx.work || c.ch !== ctx.ch) { open = null; own = null; }
@@ -153,7 +159,7 @@ window.Gyou = (function () {
   function bookRow(it) {
     const cls = { pend: 'pending', ok: 'ok', ng: 'botsu' }[ST[it.state]] || '';
     const changed = it.text && it.text !== it.text_old;
-    return `<div class="gbook"><div class="vtop"><span class="work">${esc(VER[it.ver])}・${esc(it.work)}・第${it.ch}章 ${it.i + 1}行${it.role ? `（${esc(it.role)}）` : ''}</span><span class="chip ${cls}">${esc(it.state === '送った' ? 'PC に届くのを待ってる' : it.state)}</span></div>
+    return `<div class="gbook"><div class="vtop"><span class="work">${esc(VER[it.ver])}・${esc(it.work)}・第${it.ch}章 ${it.i + 1}行${it.role ? `（${esc(who(it.role, it.work, it.ver))}）` : ''}</span><span class="chip ${cls}">${esc(it.state === '送った' ? 'PC に届くのを待ってる' : it.state)}</span></div>
       <div class="gtext">${esc(it.text)}</div>${changed ? `<small class="vnote">もとは：${esc(it.text_old)}</small>` : ''}${it.note ? `<small class="vnote">${esc(it.note)}</small>` : ''}</div>`;
   }
   // もう一回作る（2026-12-23 ナソの希望）。ナソの音の聞きくらべと、種で声が決まっている役（案1つ）には出さない
@@ -163,7 +169,7 @@ window.Gyou = (function () {
     const c = k => `<div class="cand${done === k ? ' picked' : ''}"><div class="lab"><b>${k === 'now' ? 'いまの声' : k === 'mine' ? 'ナソの音' : '案' + k.slice(1)}</b>
         <button class="pick${done === k ? ' on' : ''}" data-gact="pick" data-id="${esc(it.id)}" data-k="${k}" ${done ? 'disabled' : ''}>${done === k ? '✓ 送った' : k === 'now' ? 'いまのままにする' : 'これにする'}</button></div>
         <div class="play" data-gplay="${esc(it.id)}_${k}"><button class="mini" data-gact="gplay" data-id="${esc(it.id)}" data-k="${k}">▶ 聞く</button></div></div>`;
-    return `<article class="card vcard"><div class="vtop"><b>✂ ${esc(it.role || '')}</b><span class="work">${esc(VER[it.ver])}・${esc(it.work)}・第${it.ch}章 ${it.i + 1}行</span></div>
+    return `<article class="card vcard"><div class="vtop"><b>✂ ${esc(who(it.role, it.work, it.ver))}</b><span class="work">${esc(VER[it.ver])}・${esc(it.work)}・第${it.ch}章 ${it.i + 1}行</span></div>
       <div class="gtext">${esc(it.text)}</div>${changed ? `<small class="vnote">もとは：${esc(it.text_old)}</small>` : ''}${it.note ? `<small class="vnote">${esc(it.note)}</small>` : ''}
       ${done ? `<p class="breply">${done === 'now' ? 'いまのままにするよ' : done === 'again' ? '🔁 新しい案を作ってもらってるよ。できたらここに出るね' : '差し替えて章をつなぎ直してるよ（1〜2分）。できたら ↻ で聞き直せるよ'}</p>` : ''}
       <div class="cands">${(it.cands || []).map(x => c(x.key)).join('')}${c('now')}</div>${canAgain(it) && !done ? `<div class="vrow"><button class="mini" data-gact="again" data-id="${esc(it.id)}">🔁 もう一回作る（新しい案を3つ）</button></div>` : ''}</article>`;
@@ -258,5 +264,5 @@ window.Gyou = (function () {
 
   // 聞くタブの付箋の色分け用：その行のいちばん新しい頼み（2026-12-20）
   const find = (ver, work, ch, i) => items().find(it => it.ver === ver && it.work === work && it.ch === ch && it.i === i) || null;
-  return { load, setCtx, top, chip, box, isOpen, openLine, close, find };
+  return { load, setHeroes, who, setCtx, top, chip, box, isOpen, openLine, close, find };
 })();

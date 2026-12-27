@@ -29,7 +29,7 @@ window.Kiki = (function () {
   const verOf = w => w.startsWith(NP.nasu) ? 'nasu' : w.startsWith(NP.seijin) ? 'seijin' : 'yt';   // 付箋の鍵 → 版
   const POSRE = /^(nasu\/|seijin\/)?(.+)\/(\d+)$/;
   const verOfPos = a => a === AP.nasu ? 'nasu' : a === AP.seijin ? 'seijin' : 'yt';
-  let idx = null, details = {}, status = null, sel = ls.get('cg_kikiSel', { ver: 'yt', work: '', ch: 0 }), busy = false;
+  let idx = null, details = {}, heroes = null, status = null, sel = ls.get('cg_kikiSel', { ver: 'yt', work: '', ch: 0 }), busy = false;
   if (!VER[sel.ver]) sel.ver = 'yt';
   const notes = ls.get('cg_kikiNotes', {});   // 作品（ナソ用は「ナソ用:作品」）→ { "章_行": {kind, memo, text, role, at, sent, gyou} }
   const doneCh = ls.get('cg_kikiDone', {});   // 同じ鍵 → { 章: true }
@@ -92,6 +92,7 @@ window.Kiki = (function () {
       if (!idx || force) { $('#kSum').textContent = '読みこみ中…'; idx = await readJson(DIR + '/目次.json'); details = {}; bases = {}; migrate(); }
       if (!status || force) { status = await readJson(DIR + '/聞いてチェック.json').catch(() => null); lastStatus = Date.now(); }
       if (!kimari || force) kimari = await readJson(DIR + '/決まったこと.json').catch(() => null) || {};
+      if (!heroes || force) { heroes = await readJson(DIR + '/ヒロインの名前.json').catch(() => null); Gyou.setHeroes(heroes); }
       const pulled = pull(force || !lastPull);   // 待たずに描く。ほかの端末の分が混ざったら描き直す
       Gyou.load();
       if (pick) await pickOnOpen(pulled);
@@ -300,7 +301,7 @@ window.Kiki = (function () {
     // ふだんはしまっておき、チェック漏れを探すときだけ開く（2026-12-20 ナソ要望）。開け閉めは finalOpen で覚えて、描き直しても勝手に閉じない。
     if (ent.length) h += `<details class="kfinal"${finalOpen ? ' open' : ''}><summary>🟠 最終チェック：確認待ち ${ent.length}行</summary><p class="vnote">直ったところだよ。聞いて「これでOK」なら 🟢、まだなら「まだ直したい」で 🟡 に戻して、また依頼してね。</p>${ent.map(([k, n, x]) => {
       const [ch, i] = k.split('_').map(Number), title = w.chs.find(c => c.ch === ch)?.title || `第${ch}章`;
-      return `<div class="krow"><small>${esc(title)} ${+i + 1}行 ${esc(n.role || '')}</small> <span class="gtext">${esc(n.text)}</span>${n.memo ? `<small class="vnote">メモ：${esc(n.memo)}</small>` : ''}${x.note ? `<small class="vnote">${esc(x.who || '')}：${esc(x.note)}</small>` : ''}
+      return `<div class="krow"><small>${esc(title)} ${+i + 1}行 ${esc(Gyou.who(n.role, sel.work, sel.ver))}</small> <span class="gtext">${esc(n.text)}</span>${n.memo ? `<small class="vnote">メモ：${esc(n.memo)}</small>` : ''}${x.note ? `<small class="vnote">${esc(x.who || '')}：${esc(x.note)}</small>` : ''}
         <div class="vrow"><button class="mini" data-kact="go" data-k="${n.now || k}">▶ 聞く</button><button class="send" data-kact="okfix" data-k="${k}">🟢 これでOK</button><button class="mini" data-kact="again" data-k="${k}">🟡 まだ直したい</button></div></div>`;
     }).join('')}</details>`;
     $('#kFinal').innerHTML = h;
@@ -402,7 +403,7 @@ window.Kiki = (function () {
       const n = nn[`${sel.ch}_${l.i}`], st = n ? stOf(`${sel.ch}_${l.i}`, n) : '';
       const tag = n ? stChip(`${sel.ch}_${l.i}`, n) + ` <span class="chip ${KCLS[n.kind] || ''}">✋${n.kind ? KIND[n.kind] : ''}${n.sent ? '・送った' : n.gyou ? '・行なおしへ' : ''}</span>` : '';
       const fo = Gyou.isOpen(l.i);
-      let li = pre + `<li class="gline kline${dc}${l.i === cur ? ' now' : ''}${n ? ' marked st-' + st : ''}${fo ? ' open' : ''}" data-kact="line" data-i="${l.i}"><button class="kfix${fo ? ' on' : ''}" data-kact="fix" data-i="${l.i}" aria-label="この行を直す">✂</button><span class="grole">${esc(l.r)}</span>${isNew ? '<span class="chip knew">🆕 声が新しい</span>' : ''}${tag}${Gyou.chip(l.i)}<span class="gtext">${esc(l.t).replace(/^(\[[^\]]*\])/, '<small class="ktag">$1</small>')}</span>${n?.memo ? `<small class="vnote">メモ：${esc(n.memo)}</small>` : ''}</li>`;
+      let li = pre + `<li class="gline kline${dc}${l.i === cur ? ' now' : ''}${n ? ' marked st-' + st : ''}${fo ? ' open' : ''}" data-kact="line" data-i="${l.i}"><button class="kfix${fo ? ' on' : ''}" data-kact="fix" data-i="${l.i}" aria-label="この行を直す">✂</button><span class="grole">${esc(Gyou.who(l.r, sel.work, sel.ver))}</span>${isNew ? '<span class="chip knew">🆕 声が新しい</span>' : ''}${tag}${Gyou.chip(l.i)}<span class="gtext">${esc(l.t).replace(/^(\[[^\]]*\])/, '<small class="ktag">$1</small>')}</span>${n?.memo ? `<small class="vnote">メモ：${esc(n.memo)}</small>` : ''}</li>`;
       if (editing === l.i) li += editBox(l, n);
       li += Gyou.box(l);
       return li;
@@ -456,7 +457,7 @@ window.Kiki = (function () {
     const flow = ent.filter(e => free(e) && e[1].kind === 'flow' && !e[1].sent), fix = ent.filter(e => free(e) && (e[1].kind === 'word' || e[1].kind === 'read') && !e[1].gyou), none = ent.filter(e => free(e) && !e[1].kind);
     const sent = sel.ver !== 'yt' ? [] : Object.entries(status?.sent || {}).filter(([, s]) => s.work === sel.work).sort((a, b) => String(b[1].at).localeCompare(String(a[1].at)));
     const lost = sel.ver === 'yt' ? status?.lost?.[sel.work] || [] : [];
-    const row = ([k, n], act) => { const [ch, i] = k.split('_'); return `<div class="krow"><small>第${ch}章 ${+i + 1}行 ${esc(n.role || '')}</small> <span class="gtext">${esc(n.text)}</span>${n.memo ? `<small class="vnote">メモ：${esc(n.memo)}</small>` : ''}${act || ''}</div>`; };
+    const row = ([k, n], act) => { const [ch, i] = k.split('_'); return `<div class="krow"><small>第${ch}章 ${+i + 1}行 ${esc(Gyou.who(n.role, sel.work, sel.ver))}</small> <span class="gtext">${esc(n.text)}</span>${n.memo ? `<small class="vnote">メモ：${esc(n.memo)}</small>` : ''}${act || ''}</div>`; };
     let h = '';
     if (none.length) h += `<details class="vdone"><summary>種類がまだの付箋（${none.length}）</summary>${none.map(e => row(e, `<button class="mini" data-kact="go" data-k="${e[0]}">この行へ</button>`)).join('')}</details>`;
     if (fix.length) h += `<details class="vdone" open><summary>✂ 言い回し・読みの付箋（${fix.length}）</summary><p class="vnote">「✂ 直す」で、その行の下に直す箱を開くよ。文言を直して作り直してね。</p>${fix.map(e => row(e, `<div class="vrow"><button class="mini" data-kact="gyou" data-k="${e[0]}">✂ 直す</button><button class="mini" data-kact="go" data-k="${e[0]}">聞き直す</button></div>`)).join('')}</details>`;
@@ -467,7 +468,7 @@ window.Kiki = (function () {
     const mine = Object.values(ls.get('cg_kikiSent', {})).filter(x => x.work === sel.work && !status?.sent?.[x.id]);
     if (mine.length) h += `<p class="vnote">PC に届くのを待っている送りもの ${mine.length}つ（30秒ほど）</p>`;
     if (lost.length) h += `<details class="vdone" open><summary>⚠ 台本の作り直しで見つからなくなった直し（${lost.length}）</summary><p class="vnote">行なおしで直した文言が、新しい台本の中に見つからなかったよ。もう一度直すなら、その行の ✂ で。</p>${lost.map(x =>
-      `<div class="krow"><small>第${x.ch}章 ${esc(x.role || '')}</small> <span class="gtext">${esc(x.new)}</span><small class="vnote">もとは：${esc(x.old)}</small></div>`).join('')}</details>`;
+      `<div class="krow"><small>第${x.ch}章 ${esc(Gyou.who(x.role, sel.work, sel.ver))}</small> <span class="gtext">${esc(x.new)}</span><small class="vnote">もとは：${esc(x.old)}</small></div>`).join('')}</details>`;
     h += '<p class="note">おすすめの順番：全部の章を聞いて付箋を付ける → 「🛠 ボスに修正を依頼」 → 🟠確認待ちを聞いて確かめる。言い回し・読みは ✂ で自分で直すこともできるよ。</p>';
     h += '<p class="note">✂ で「作り直す」と、ボスが声の案を3つ作るよ（GPU が空いていれば数分）。いちばん上で聞きくらべて「これにする」で、その行を差し替えて章をつなぎ直す。書斎に保存してある章は、保存し直してね。</p>';
     $('#kBox').innerHTML = h;
