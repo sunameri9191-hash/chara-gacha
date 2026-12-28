@@ -166,7 +166,10 @@ window.Kiki = (function () {
   // そこに無い作品（公開日がまだ）は、後ろに番号順。
   const noOf = n => +(String(n).match(/^(?:\[[^\]]*\])?(\d+)/)?.[1] ?? 9999);
   const rank = n => { const i = pub?.order?.indexOf(noOf(n)) ?? -1; return i < 0 ? 1e6 : i; };
-  const worksOf = v => (idx?.works || []).filter(w => w.ver === v).sort((a, b) => rank(a.name) - rank(b.name) || noOf(a.name) - noOf(b.name));
+  // YouTube に予約投稿が済んだ作品（公開順.json の reserved＝作品番号の並び）は一番下へ（2026-12-28 ナソ、YouTube 用だけ）。
+  // まだ 🟢 になっていない付箋がある間は、元の公開順の位置に戻る。
+  const reserved = (n, v) => v === 'yt' && !!pub?.reserved?.includes(noOf(n)) && !Object.entries(notes[nk(n, v)] || {}).some(([k, x]) => stOf(k, x, n, v) !== 'ok');
+  const worksOf = v => (idx?.works || []).filter(w => w.ver === v).sort((a, b) => reserved(a.name, v) - reserved(b.name, v) || rank(a.name) - rank(b.name) || noOf(a.name) - noOf(b.name));
   const works = () => worksOf(sel.ver);
   const lines = () => details[dk()]?.chs?.[String(sel.ch)] || [];
   const times = () => details[dk()]?.ts?.[String(sel.ch)] || [];
@@ -359,7 +362,7 @@ window.Kiki = (function () {
     let h = `<div class="vrow gver">${['yt', 'nasu', 'seijin'].filter(v => worksOf(v).length).map(v => `<button class="opt" data-kact="ver" data-v="${v}" aria-pressed="${sel.ver === v}">${VER[v]}</button>`).join('')}</div>`;
     h += `<select class="gsel" data-ksel="work">${ws.map(x => {
       const n = Object.keys(notes[nk(x.name)] || {}).length, d = x.chs.filter(c => isDone(c.ch, x.name)).length, c = checkCount(x.name, sel.ver);
-      return `<option value="${esc(x.name)}" ${x.name === sel.work ? 'selected' : ''}>${esc(x.name)}（${d}/${x.chs.length}章${n ? `・付箋${n}` : ''}${c ? `・確認待ち${c}` : ''}）${x.busy ? `（${esc(x.busy)}）` : ''}</option>`;
+      return `<option value="${esc(x.name)}" ${x.name === sel.work ? 'selected' : ''}>${esc(x.name)}（${d}/${x.chs.length}章${n ? `・付箋${n}` : ''}${c ? `・確認待ち${c}` : ''}）${reserved(x.name, sel.ver) ? '［予約ずみ］' : ''}${x.busy ? `（${esc(x.busy)}）` : ''}</option>`;
     }).join('')}</select>`;
     h += renderFocus(w);
     if (w) h += `<div class="wtabs gch">${w.chs.map(c => {
