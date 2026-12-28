@@ -344,6 +344,16 @@ window.Kiki = (function () {
     delete n.req; delete n.sent; delete n.gyou; delete n.ok; n.again = local();
     persist(); render(); toast('🟡 に戻したよ。メモを書き足して、また依頼してね');
   }
+  // 「まだ直したい」のまちがい押しを取り消す（2026-12-28 ナソ）。hist の最後に前の状態が残っていて、まだ頼み直していない付箋だけ
+  const canUndo = n => { const h = n?.hist?.at(-1); return !!(n?.again && !n.req && !n.sent && !n.gyou && !n.ok && h && (h.req || h.sent || h.gyou || h.ok)); };
+  const undoBtn = (k, n) => canUndo(n) ? `<button class="mini" data-kact="unagain" data-k="${k}">↩ 「まだ直したい」を取り消す</button>` : '';
+  function unagain(k) {
+    const n = wn()[k]; if (!canUndo(n)) return;
+    const h = n.hist.pop();
+    for (const f of ['req', 'sent', 'gyou', 'ok']) if (h[f]) n[f] = h[f];
+    const prev = n.hist.at(-1); if (prev) n.again = prev.back; else { delete n.again; delete n.hist; }
+    persist(); render(); toast('↩ 前の状態に戻したよ');
+  }
   let lastStatus = 0;
   async function refreshStatus() {
     if (!GDrive.saved() || Date.now() - lastStatus < 30000) return;
@@ -456,7 +466,7 @@ window.Kiki = (function () {
     return `<li class="gedit kedit"><span class="lbl">✋ どこが気になる？（あとで決めてもいいよ）</span>
       <div class="vrow">${Object.entries(kinds()).map(([k, v]) => `<button class="opt" data-kact="kind" data-k="${k}" aria-pressed="${n.kind === k}">${v}</button>`).join('')}</div>
       <textarea data-kmemo="${l.i}" rows="2" placeholder="ひとことメモ（なくてもいい）">${esc(n.memo || '')}</textarea>
-      <div class="vrow"><button class="send" data-kact="save" data-i="${l.i}">付箋を付ける</button>${n.at ? `<button class="mini" data-kact="unmark" data-i="${l.i}">付箋をはがす</button>` : ''}<button class="mini" data-kact="close">とじる</button></div></li>`;
+      ${canUndo(n) ? `<div class="vrow">${undoBtn(k, n)}</div>` : ''}<div class="vrow"><button class="send" data-kact="save" data-i="${l.i}">付箋を付ける</button>${n.at ? `<button class="mini" data-kact="unmark" data-i="${l.i}">付箋をはがす</button>` : ''}<button class="mini" data-kact="close">とじる</button></div></li>`;
   }
   // 付箋のまとめ（作品ごと）と、白あんに送ったもののようす
   function renderBox() {
@@ -465,7 +475,7 @@ window.Kiki = (function () {
     const flow = ent.filter(e => free(e) && e[1].kind === 'flow' && !e[1].sent), fix = ent.filter(e => free(e) && (e[1].kind === 'word' || e[1].kind === 'read') && !e[1].gyou), none = ent.filter(e => free(e) && !e[1].kind);
     const sent = sel.ver !== 'yt' ? [] : Object.entries(status?.sent || {}).filter(([, s]) => s.work === sel.work).sort((a, b) => String(b[1].at).localeCompare(String(a[1].at)));
     const lost = sel.ver === 'yt' ? status?.lost?.[sel.work] || [] : [];
-    const row = ([k, n], act) => { const [ch, i] = k.split('_'); return `<div class="krow"><small>第${ch}章 ${+i + 1}行 ${esc(Gyou.who(n.role, sel.work, sel.ver))}</small> <span class="gtext">${esc(n.text)}</span>${n.memo ? `<small class="vnote">メモ：${esc(n.memo)}</small>` : ''}${act || ''}</div>`; };
+    const row = ([k, n], act) => { const [ch, i] = k.split('_'); return `<div class="krow"><small>第${ch}章 ${+i + 1}行 ${esc(Gyou.who(n.role, sel.work, sel.ver))}</small> <span class="gtext">${esc(n.text)}</span>${n.memo ? `<small class="vnote">メモ：${esc(n.memo)}</small>` : ''}${act || ''}${canUndo(n) ? `<div class="vrow">${undoBtn(k, n)}</div>` : ''}</div>`; };
     let h = '';
     if (none.length) h += `<details class="vdone"><summary>種類がまだの付箋（${none.length}）</summary>${none.map(e => row(e, `<button class="mini" data-kact="go" data-k="${e[0]}">この行へ</button>`)).join('')}</details>`;
     if (fix.length) h += `<details class="vdone" open><summary>✂ 言い回し・読みの付箋（${fix.length}）</summary><p class="vnote">「✂ 直す」で、その行の下に直す箱を開くよ。文言を直して作り直してね。</p>${fix.map(e => row(e, `<div class="vrow"><button class="mini" data-kact="gyou" data-k="${e[0]}">✂ 直す</button><button class="mini" data-kact="go" data-k="${e[0]}">聞き直す</button></div>`)).join('')}</details>`;
@@ -758,6 +768,7 @@ window.Kiki = (function () {
       if (a === 'okfix') { const n = wn()[b.dataset.k]; if (n) { n.ok = local(); editing = null; persist(); render(); toast('🟢 確認OKにしたよ'); } return; }
       if (a === 'unok') { const n = wn()[b.dataset.k]; if (n) { delete n.ok; editing = null; persist(); render(); } return; }
       if (a === 'again') { editing = null; again(b.dataset.k); return; }
+      if (a === 'unagain') { editing = null; unagain(b.dataset.k); return; }
     } catch (err) { toast(err.message); render(); }
   });
   document.addEventListener('gdrive-login', () => { if (!$('#v-kiki').hidden) load(true); });
