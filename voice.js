@@ -484,7 +484,7 @@
       if (!has('声きまり') && !has('音声') && !has('完成')) continue;
       if (has('完成') && has('YouTube版の音声') && has('ジャケット') && chapCount[dst]) continue;
       const n = async p => { const f = await GDrive.byPath(p); return f ? (await GDrive.list(f.id, " and name contains '.mp3'")).length : 0; };
-      const c = { naso: await n(dst + '/mp3'), yt: await n('YouTube版/' + dst + '/mp3'), jk: !!(await GDrive.byPath(dst + '/ジャケット.png').catch(() => null)) };
+      const c = { naso: await n(dst + '/mp3'), yt: (await n(dst + '/YouTube版/mp3')) || (await n('YouTube版/' + dst + '/mp3')), jk: !!(await GDrive.byPath(dst + '/ジャケット.png').catch(() => null)) };
       if (JSON.stringify(c) !== JSON.stringify(chapCount[dst])) { chapCount[dst] = c; changed = true; }
     }
     return changed;
