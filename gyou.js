@@ -62,13 +62,21 @@ window.Gyou = (function () {
     if (c.ver !== ctx.ver || c.work !== ctx.work || c.ch !== ctx.ch) { open = null; own = null; }
     ctx = c;
   }
+  // 折りたたみの開け閉め：ナソが見出しを押して決めた方を覚えて、描き直しても勝手に開かない（2026-12-28 ナソ）。
+  // まだ押していない間だけ def（はじめの開き方）を使う。kiki.js の付箋のまとめも使う
+  const folds = {};
+  const fold = (id, def) => ` data-fold="${id}"${(folds[id] ?? def) ? ' open' : ''}`;
+  document.addEventListener('click', e => {
+    const d = e.target.closest('summary')?.parentElement;
+    if (d?.dataset.fold) folds[d.dataset.fold] = !d.open;   // click の時点ではまだ切り替わる前
+  });
   // 上に出すもの：聞きくらべ待ちのカードと、頼んだ行
   function top() {
     const its = items(), waiting = its.filter(it => it.state === 'えらび待ち' && !picked[it.id]).length;
     const active = its.filter(it => ST[it.state] !== 'ok' || Date.now() - Date.parse(String(it.updated || it.at).replace(' ', 'T')) < 864e5);
     const pick = active.filter(it => it.state === 'えらび待ち').map(pickCard).join('');
     const rest = active.filter(it => it.state !== 'えらび待ち');
-    const bk = rest.length ? `<details class="vdone" ${rest.some(it => ST[it.state] === 'pend' || it.state === '失敗') ? 'open' : ''}><summary>✂ 頼んだ行（${rest.length}）</summary>${rest.map(bookRow).join('')}</details>` : '';
+    const bk = rest.length ? `<details class="vdone"${fold('book', rest.some(it => ST[it.state] === 'pend' || it.state === '失敗'))}><summary>✂ 頼んだ行（${rest.length}）</summary>${rest.map(bookRow).join('')}</details>` : '';
     return { pick, book: bk, waiting };
   }
   function stateOf(i) {
@@ -264,5 +272,5 @@ window.Gyou = (function () {
 
   // 聞くタブの付箋の色分け用：その行のいちばん新しい頼み（2026-12-20）
   const find = (ver, work, ch, i) => items().find(it => it.ver === ver && it.work === work && it.ch === ch && it.i === i) || null;
-  return { load, setHeroes, who, setCtx, top, chip, box, isOpen, openLine, close, find };
+  return { load, fold, setHeroes, who, setCtx, top, chip, box, isOpen, openLine, close, find };
 })();

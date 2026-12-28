@@ -477,15 +477,15 @@ window.Kiki = (function () {
     const lost = sel.ver === 'yt' ? status?.lost?.[sel.work] || [] : [];
     const row = ([k, n], act) => { const [ch, i] = k.split('_'); return `<div class="krow"><small>第${ch}章 ${+i + 1}行 ${esc(Gyou.who(n.role, sel.work, sel.ver))}</small> <span class="gtext">${esc(n.text)}</span>${n.memo ? `<small class="vnote">メモ：${esc(n.memo)}</small>` : ''}${act || ''}${canUndo(n) ? `<div class="vrow">${undoBtn(k, n)}</div>` : ''}</div>`; };
     let h = '';
-    if (none.length) h += `<details class="vdone"><summary>種類がまだの付箋（${none.length}）</summary>${none.map(e => row(e, `<button class="mini" data-kact="go" data-k="${e[0]}">この行へ</button>`)).join('')}</details>`;
-    if (fix.length) h += `<details class="vdone" open><summary>✂ 言い回し・読みの付箋（${fix.length}）</summary><p class="vnote">「✂ 直す」で、その行の下に直す箱を開くよ。文言を直して作り直してね。</p>${fix.map(e => row(e, `<div class="vrow"><button class="mini" data-kact="gyou" data-k="${e[0]}">✂ 直す</button><button class="mini" data-kact="go" data-k="${e[0]}">聞き直す</button></div>`)).join('')}</details>`;
-    if (flow.length) h += `<details class="vdone" open><summary>📖 展開・流れの付箋（${flow.length}）</summary><p class="vnote">全部の章を聞いたら、上の「🛠 ボスに修正を依頼」でほかの付箋とまとめてボスに頼めるよ。ボスが台本と声を直すね。</p>
+    if (none.length) h += `<details class="vdone"${Gyou.fold('none', false)}><summary>種類がまだの付箋（${none.length}）</summary>${none.map(e => row(e, `<button class="mini" data-kact="go" data-k="${e[0]}">この行へ</button>`)).join('')}</details>`;
+    if (fix.length) h += `<details class="vdone"${Gyou.fold('fix', true)}><summary>✂ 言い回し・読みの付箋（${fix.length}）</summary><p class="vnote">「✂ 直す」で、その行の下に直す箱を開くよ。文言を直して作り直してね。</p>${fix.map(e => row(e, `<div class="vrow"><button class="mini" data-kact="gyou" data-k="${e[0]}">✂ 直す</button><button class="mini" data-kact="go" data-k="${e[0]}">聞き直す</button></div>`)).join('')}</details>`;
+    if (flow.length) h += `<details class="vdone"${Gyou.fold('flow', true)}><summary>📖 展開・流れの付箋（${flow.length}）</summary><p class="vnote">全部の章を聞いたら、上の「🛠 ボスに修正を依頼」でほかの付箋とまとめてボスに頼めるよ。ボスが台本と声を直すね。</p>
       ${flow.map(e => row(e, `<button class="mini" data-kact="go" data-k="${e[0]}">聞き直す</button>`)).join('')}</details>`;
-    if (sent.length) h += `<details class="vdone" ${sent.some(([, s]) => s.state !== 'おわり') ? 'open' : ''}><summary>白あんに送ったもの（${sent.length}）</summary>${sent.map(([, s]) =>
+    if (sent.length) h += `<details class="vdone"${Gyou.fold('sent', sent.some(([, s]) => s.state !== 'おわり'))}><summary>白あんに送ったもの（${sent.length}）</summary>${sent.map(([, s]) =>
       `<div class="krow"><span class="chip ${s.state === 'おわり' ? 'ok' : s.state === 'とまった' ? 'botsu' : 'pending'}">${esc(s.state)}</span> <small>${esc(String(s.at).slice(5))}・${s.n || ''}枚</small><small class="vnote">${esc(s.note || '')}</small></div>`).join('')}</details>`;
     const mine = Object.values(ls.get('cg_kikiSent', {})).filter(x => x.work === sel.work && !status?.sent?.[x.id]);
     if (mine.length) h += `<p class="vnote">PC に届くのを待っている送りもの ${mine.length}つ（30秒ほど）</p>`;
-    if (lost.length) h += `<details class="vdone" open><summary>⚠ 台本の作り直しで見つからなくなった直し（${lost.length}）</summary><p class="vnote">行なおしで直した文言が、新しい台本の中に見つからなかったよ。もう一度直すなら、その行の ✂ で。</p>${lost.map(x =>
+    if (lost.length) h += `<details class="vdone"${Gyou.fold('lost', true)}><summary>⚠ 台本の作り直しで見つからなくなった直し（${lost.length}）</summary><p class="vnote">行なおしで直した文言が、新しい台本の中に見つからなかったよ。もう一度直すなら、その行の ✂ で。</p>${lost.map(x =>
       `<div class="krow"><small>第${x.ch}章 ${esc(Gyou.who(x.role, sel.work, sel.ver))}</small> <span class="gtext">${esc(x.new)}</span><small class="vnote">もとは：${esc(x.old)}</small></div>`).join('')}</details>`;
     h += '<p class="note">おすすめの順番：全部の章を聞いて付箋を付ける → 「🛠 ボスに修正を依頼」 → 🟠確認待ちを聞いて確かめる。言い回し・読みは ✂ で自分で直すこともできるよ。</p>';
     h += '<p class="note">✂ で「作り直す」と、ボスが声の案を3つ作るよ（GPU が空いていれば数分）。いちばん上で聞きくらべて「これにする」で、その行を差し替えて章をつなぎ直す。書斎に保存してある章は、保存し直してね。</p>';
