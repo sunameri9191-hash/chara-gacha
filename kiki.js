@@ -29,7 +29,7 @@ window.Kiki = (function () {
   const verOf = w => w.startsWith(NP.nasu) ? 'nasu' : w.startsWith(NP.seijin) ? 'seijin' : 'yt';   // 付箋の鍵 → 版
   const POSRE = /^(nasu\/|seijin\/)?(.+)\/(\d+)$/;
   const verOfPos = a => a === AP.nasu ? 'nasu' : a === AP.seijin ? 'seijin' : 'yt';
-  let idx = null, details = {}, heroes = null, status = null, sel = ls.get('cg_kikiSel', { ver: 'yt', work: '', ch: 0 }), busy = false;
+  let idx = null, details = {}, heroes = null, pub = null, status = null, sel = ls.get('cg_kikiSel', { ver: 'yt', work: '', ch: 0 }), busy = false;
   if (!VER[sel.ver]) sel.ver = 'yt';
   const notes = ls.get('cg_kikiNotes', {});   // 作品（ナソ用は「ナソ用:作品」）→ { "章_行": {kind, memo, text, role, at, sent, gyou} }
   const doneCh = ls.get('cg_kikiDone', {});   // 同じ鍵 → { 章: true }
@@ -92,6 +92,7 @@ window.Kiki = (function () {
       if (!idx || force) { $('#kSum').textContent = '読みこみ中…'; idx = await readJson(DIR + '/目次.json'); details = {}; bases = {}; migrate(); }
       if (!status || force) { status = await readJson(DIR + '/聞いてチェック.json').catch(() => null); lastStatus = Date.now(); }
       if (!kimari || force) kimari = await readJson(DIR + '/決まったこと.json').catch(() => null) || {};
+      if (!pub || force) pub = await readJson(DIR + '/公開順.json').catch(() => null);
       if (!heroes || force) { heroes = await readJson(DIR + '/ヒロインの名前.json').catch(() => null); Gyou.setHeroes(heroes); }
       const pulled = pull(force || !lastPull);   // 待たずに描く。ほかの端末の分が混ざったら描き直す
       Gyou.load();
@@ -161,7 +162,11 @@ window.Kiki = (function () {
   }
   document.addEventListener('pointerdown', e => { if (e.target.closest?.('#v-kiki')) touched = true; }, true);
 
-  const worksOf = v => (idx?.works || []).filter(w => w.ver === v);
+  // 作品をえらぶ欄は YouTube の公開順（2026-12-28 ナソ）。順番は _行なおし/公開順.json の order＝作品番号の並び（正は Notion の公開管理表の公開予定日）。
+  // そこに無い作品（公開日がまだ）は、後ろに番号順。
+  const noOf = n => +(String(n).match(/^(?:\[[^\]]*\])?(\d+)/)?.[1] ?? 9999);
+  const rank = n => { const i = pub?.order?.indexOf(noOf(n)) ?? -1; return i < 0 ? 1e6 : i; };
+  const worksOf = v => (idx?.works || []).filter(w => w.ver === v).sort((a, b) => rank(a.name) - rank(b.name) || noOf(a.name) - noOf(b.name));
   const works = () => worksOf(sel.ver);
   const lines = () => details[dk()]?.chs?.[String(sel.ch)] || [];
   const times = () => details[dk()]?.ts?.[String(sel.ch)] || [];
