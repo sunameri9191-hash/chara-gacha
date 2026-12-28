@@ -29,7 +29,7 @@ window.Kiki = (function () {
   const verOf = w => w.startsWith(NP.nasu) ? 'nasu' : w.startsWith(NP.seijin) ? 'seijin' : 'yt';   // 付箋の鍵 → 版
   const POSRE = /^(nasu\/|seijin\/)?(.+)\/(\d+)$/;
   const verOfPos = a => a === AP.nasu ? 'nasu' : a === AP.seijin ? 'seijin' : 'yt';
-  let idx = null, details = {}, heroes = null, pub = null, status = null, sel = ls.get('cg_kikiSel', { ver: 'yt', work: '', ch: 0 }), busy = false;
+  let idx = null, hide = null, details = {}, heroes = null, pub = null, status = null, sel = ls.get('cg_kikiSel', { ver: 'yt', work: '', ch: 0 }), busy = false;
   if (!VER[sel.ver]) sel.ver = 'yt';
   const notes = ls.get('cg_kikiNotes', {});   // 作品（ナソ用は「ナソ用:作品」）→ { "章_行": {kind, memo, text, role, at, sent, gyou} }
   const doneCh = ls.get('cg_kikiDone', {});   // 同じ鍵 → { 章: true }
@@ -89,7 +89,7 @@ window.Kiki = (function () {
     if (!GDrive.saved()) { $('#kSum').innerHTML = '<button class="mini login" data-act="login">🔑 Google でログイン</button>'; $('#kHead').innerHTML = $('#kList').innerHTML = $('#kBox').innerHTML = $('#kPick').innerHTML = $('#kBook').innerHTML = ''; return; }
     if (busy) return; busy = true;
     try {
-      if (!idx || force) { $('#kSum').textContent = '読みこみ中…'; idx = await readJson(DIR + '/目次.json'); details = {}; bases = {}; migrate(); }
+      if (!idx || force) { $('#kSum').textContent = '読みこみ中…'; const h = await readJson(DIR + '/聞くタブ_引っこめ.json'); idx = await readJson(DIR + '/目次.json'); hide = h; details = {}; bases = {}; migrate(); }
       if (!status || force) { status = await readJson(DIR + '/聞いてチェック.json').catch(() => null); lastStatus = Date.now(); }
       if (!kimari || force) kimari = await readJson(DIR + '/決まったこと.json').catch(() => null) || {};
       if (!pub || force) pub = await readJson(DIR + '/公開順.json').catch(() => null);
@@ -99,7 +99,7 @@ window.Kiki = (function () {
       if (pick) await pickOnOpen(pulled);
       if (!works().length) sel.ver = ['yt', 'nasu', 'seijin'].find(v => worksOf(v).length) || sel.ver;
       const ws = works();
-      if (!ws.length) { $('#kSum').textContent = 'まだ聞ける作品がないよ'; return; }
+      if (!ws.length) { renderEmpty(); return; }
       if (!ws.find(w => w.name === sel.work)) { sel.work = ws[0].name; sel.ch = 0; }
       const w = ws.find(w => w.name === sel.work);
       const fresh0 = !w.chs.find(c => c.ch === sel.ch);
@@ -169,7 +169,11 @@ window.Kiki = (function () {
   // YouTube に予約投稿が済んだ作品（公開順.json の reserved＝作品番号の並び）は一番下へ（2026-12-28 ナソ、YouTube 用だけ）。
   // まだ 🟢 になっていない付箋がある間は、元の公開順の位置に戻る。
   const reserved = (n, v) => v === 'yt' && !!pub?.reserved?.includes(noOf(n)) && !Object.entries(notes[nk(n, v)] || {}).some(([k, x]) => stOf(k, x, n, v) !== 'ok');
-  const worksOf = v => (idx?.works || []).filter(w => w.ver === v).sort((a, b) => reserved(a.name, v) - reserved(b.name, v) || rank(a.name) - rank(b.name) || noOf(a.name) - noOf(b.name));
+  // 前の版の作品を引っこめる（2026-12-29 ナソ「聞くタブの作品も結局今はゼロになっていい」）。_行なおし/聞くタブ_引っこめ.json の
+  // before（時刻）より前に作った音の作品は出さない。目次の at＝全部の章がそろった作品の、いちばん古い章の音ができた時刻（秒）。
+  // at が before より新しくなる（＝全部の章を作り直した）と、また出る。show の作品（"yt_作品名"）はいつも出す。ファイルが無い・before が空なら全部出す。
+  const hidden = w => { const t = Date.parse(hide?.before || ''); return !!t && !hide.show?.includes(`${w.ver}_${w.name}`) && !((w.at || 0) * 1000 > t); };
+  const worksOf = v => (idx?.works || []).filter(w => w.ver === v && !hidden(w)).sort((a, b) => reserved(a.name, v) - reserved(b.name, v) || rank(a.name) - rank(b.name) || noOf(a.name) - noOf(b.name));
   const works = () => worksOf(sel.ver);
   const lines = () => details[dk()]?.chs?.[String(sel.ch)] || [];
   const times = () => details[dk()]?.ts?.[String(sel.ch)] || [];
@@ -363,7 +367,13 @@ window.Kiki = (function () {
   }
 
   // ---------- 画面 ----------
+  function renderEmpty() {
+    audio()?.pause(); audioKey = ''; editing = null;
+    for (const id of ['kPick', 'kBook', 'kFinal', 'kHead', 'kPlayer', 'kList', 'kBox']) $('#' + id).innerHTML = '';
+    $('#kSum').innerHTML = 'いま聞く作品はないよ。新しい版の音声ができたら、ここに出るね <button class="mini" data-kact="reload">↻</button>';
+  }
   function render() {
+    if (!['yt', 'nasu', 'seijin'].some(v => worksOf(v).length)) { renderEmpty(); return; }
     const ws = works(), w = ws.find(x => x.name === sel.work), all = Object.values(wn());
     const open = Object.entries(wn()).filter(([k, n]) => stOf(k, n) === 'wait').length;
     const g = renderTop(), cc = checkCount(sel.work, sel.ver);
@@ -386,7 +396,7 @@ window.Kiki = (function () {
   }
   // 上：行なおしの聞きくらべ待ち・頼んだ行（版・作品に関係なく全部）
   function renderTop() {
-    const g = Gyou.top();
+    const g = Gyou.top(hide?.before ? it => worksOf(it.ver).some(w => w.name === it.work) : null);   // 引っこめた作品の分は出さない
     $('#kPick').innerHTML = g.pick; $('#kBook').innerHTML = g.book;
     return g;
   }
@@ -775,7 +785,7 @@ window.Kiki = (function () {
   // 行なおしの中身が変わった（帳を読み直した・頼んだ・閉じた など）。打っている途中なら行の一覧は描き直さない
   document.addEventListener('gyou-changed', e => {
     if ($('#v-kiki').hidden || !idx) return;
-    if (!e.detail?.force && document.activeElement?.matches?.('#kList textarea')) { renderTop(); return; }
+    if (!e.detail?.force && works().length && document.activeElement?.matches?.('#kList textarea')) { renderTop(); return; }
     render();
   });
 

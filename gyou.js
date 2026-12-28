@@ -71,8 +71,8 @@ window.Gyou = (function () {
     if (d?.dataset.fold) folds[d.dataset.fold] = !d.open;   // click の時点ではまだ切り替わる前
   });
   // 上に出すもの：聞きくらべ待ちのカードと、頼んだ行
-  function top() {
-    const its = items(), waiting = its.filter(it => it.state === 'えらび待ち' && !picked[it.id]).length;
+  function top(only) {   // only＝出す頼みだけ通す関数（聞くタブが引っこめた作品の分を外す）
+    const its = items().filter(it => !only || only(it)), waiting = its.filter(it => it.state === 'えらび待ち' && !picked[it.id]).length;
     const active = its.filter(it => ST[it.state] !== 'ok' || Date.now() - Date.parse(String(it.updated || it.at).replace(' ', 'T')) < 864e5);
     const pick = active.filter(it => it.state === 'えらび待ち').map(pickCard).join('');
     const rest = active.filter(it => it.state !== 'えらび待ち');
