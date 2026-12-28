@@ -421,7 +421,7 @@ window.Kiki = (function () {
       const n = nn[`${sel.ch}_${l.i}`], st = n ? stOf(`${sel.ch}_${l.i}`, n) : '';
       const tag = n ? stChip(`${sel.ch}_${l.i}`, n) + ` <span class="chip ${KCLS[n.kind] || ''}">✋${n.kind ? KIND[n.kind] : ''}${n.sent ? '・送った' : n.gyou ? '・行なおしへ' : ''}</span>` : '';
       const fo = Gyou.isOpen(l.i);
-      let li = pre + `<li class="gline kline${dc}${l.i === cur ? ' now' : ''}${n ? ' marked st-' + st : ''}${fo ? ' open' : ''}" data-kact="line" data-i="${l.i}"><button class="kfix${fo ? ' on' : ''}" data-kact="fix" data-i="${l.i}" aria-label="この行を直す">✂</button><span class="grole">${esc(Gyou.who(l.r, sel.work, sel.ver))}</span>${isNew ? '<span class="chip knew">🆕 声が新しい</span>' : ''}${tag}${Gyou.chip(l.i)}<span class="gtext">${esc(l.t).replace(/^(\[[^\]]*\])/, '<small class="ktag">$1</small>')}</span>${n?.memo ? `<small class="vnote">メモ：${esc(n.memo)}</small>` : ''}</li>`;
+      let li = pre + `<li class="gline kline${dc}${l.i === cur ? ' now' : ''}${n ? ' marked st-' + st : ''}${fo ? ' open' : ''}" data-kact="line" data-i="${l.i}"><button class="kfix${fo ? ' on' : ''}" data-kact="fix" data-i="${l.i}" aria-label="この行を直す">✂</button><span class="kno">${l.i + 1}</span><span class="grole">${esc(Gyou.who(l.r, sel.work, sel.ver))}</span>${isNew ? '<span class="chip knew">🆕 声が新しい</span>' : ''}${tag}${Gyou.chip(l.i)}<span class="gtext">${esc(l.t).replace(/^(\[[^\]]*\])/, '<small class="ktag">$1</small>')}</span>${n?.memo ? `<small class="vnote">メモ：${esc(n.memo)}</small>` : ''}</li>`;
       if (editing === l.i) li += editBox(l, n);
       li += Gyou.box(l);
       return li;
