@@ -96,7 +96,13 @@ window.Gyou = (function () {
   const isOpen = i => open === i;
   // 「取り消してボスに頼む」（2026-12-30 ナソ）。PC にまだ届いていない頼みは、取り消しが先に着くと無視されるので、届いてから出す
   const canBoss = it => it.state !== '送った' && ST[it.state] !== 'ok' && !picked[it.id];
-  const bossBtn = it => canBoss(it) ? `<button class="mini" data-gact="boss" data-id="${esc(it.id)}">↩ 取り消してボスに頼む</button>` : '';
+  // 押すと、その場に「どう直してほしいか」を書く欄を開く（2026-12-30 ナソ）。書きかけは cg_gyouBoss に残す
+  let bossing = null;
+  const bossDr = () => ls.get('cg_gyouBoss', {});
+  const bossBtn = it => !canBoss(it) ? '' : bossing === it.id ? `<div class="gredo gboss"><span class="lbl">ボスにどう直してほしい？（書かなくてもいい）</span>
+        <textarea data-gboss="${esc(it.id)}" rows="3" placeholder="例：もっと小さな声で、さみしそうに。文は「…」に変えて">${esc(bossDr()[it.id] || '')}</textarea>
+        <small class="vnote">この行の作り直しは取り消して、声と文はいまのまま。書いたことは、この行の付箋のメモに入るよ。</small>
+        <div class="vrow"><button class="send" data-gact="bossgo" data-id="${esc(it.id)}">↩ 取り消して付箋に入れる</button><button class="mini" data-gact="bossclose">やめる</button></div></div>` : `<button class="mini" data-gact="boss" data-id="${esc(it.id)}">↩ 取り消してボスに頼む</button>`;
   // 行の下に出す、直す箱
   function box(l) {
     if (open !== l.i) return '';
@@ -255,18 +261,20 @@ window.Gyou = (function () {
   }
 
   // 頼みを「いまのまま」で片づけて、その行の付箋を開く（付箋は kiki.js の toBoss）。PC 側は、作っている途中なら作り終わってから捨てる
-  async function boss(id) {
+  async function boss(id, memo) {
     const it = book.find(x => x.id === id); if (!it) return;
     const dir = await GDrive.myFolder(REQ_DIR, 'cg_gyouDir');
     await GDrive.upload(dir, `えらぶ_${id}_${stamp()}.json`, JSON.stringify({ id, pick: 'now', at: new Date().toISOString() }));
     picked[id] = 'boss'; ls.set('cg_gyouPicked', picked);
     if (redo === id) redo = null;
+    bossing = null; const d = bossDr(); delete d[id]; ls.set('cg_gyouBoss', d);
     close(); changed(true);
-    document.dispatchEvent(new CustomEvent('gyou-boss', { detail: it }));
+    document.dispatchEvent(new CustomEvent('gyou-boss', { detail: { it, memo } }));
   }
 
   document.addEventListener('input', e => {
     const ds = e.target.dataset || {};
+    if (ds.gboss !== undefined) { const d = bossDr(); d[ds.gboss] = e.target.value; ls.set('cg_gyouBoss', d); return; }
     if (ds.gredot !== undefined || ds.gredoy !== undefined) {
       const id = ds.gredot ?? ds.gredoy, d = redoDr();
       d[id] = { ...d[id], [ds.gredot !== undefined ? 't' : 'y']: e.target.value }; ls.set('cg_gyouRedo', d); return;
@@ -304,8 +312,15 @@ window.Gyou = (function () {
         b.disabled = true; b.textContent = '送ってるよ…'; await again(b.dataset.id); return;
       }
       if (a === 'boss') {
-        if (!confirm('この行の作り直しを取り消すね。声と文は、いまのまま変わらないよ。いい？')) return;
-        b.disabled = true; b.textContent = '取り消してるよ…'; await boss(b.dataset.id); return;
+        const near = b.closest('.card, .krow, .gedit');   // 同じ頼みが上と行の下の両方に出ることがあるので、押した方の欄に合わせる
+        const at = near?.matches('.gedit') ? '.gedit ' : '';
+        bossing = b.dataset.id; changed(true);
+        document.querySelector(`${at}[data-gboss="${CSS.escape(bossing)}"]`)?.focus(); return;
+      }
+      if (a === 'bossclose') { bossing = null; changed(true); return; }
+      if (a === 'bossgo') {
+        const memo = b.closest('.gboss').querySelector('textarea').value.trim();
+        b.disabled = true; b.textContent = '取り消してるよ…'; await boss(b.dataset.id, memo); return;
       }
       if (a === 'redo') { redo = b.dataset.id; changed(true); return; }
       if (a === 'redoclose') { redo = null; changed(true); return; }
