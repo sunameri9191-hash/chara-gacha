@@ -17,6 +17,13 @@ window.Gyou = (function () {
   const sent = ls.get('cg_gyouSent', {});     // まだ PC が拾っていない頼み（id → 頼みの中身）
   const picked = ls.get('cg_gyouPicked', {}); // えらんで送ったもの（id → key）
   const blobs = new Map();
+  let redo = null;   // 聞きくらべカードの「直して作り直す」を開いている頼み（2026-12-29）
+  const redoDr = () => ls.get('cg_gyouRedo', {});
+  // 「空=そら」の形（いくつもあるときは 、 や改行で区切る）。声にするときだけ使い、字幕と台本は変えない
+  const yomiBox = (attr, v) => `<span class="lbl">読み（声だけ。字幕は変えない）</span>
+        <input type="text" ${attr} value="${esc(v)}" placeholder="例：空=そら、静謐=せいひつ">
+        <small class="vnote">読みまちがえる字を「字=よみ」で書いてね。いくつもあるときは「、」で区切る。</small>`;
+  const badYomi = v => String(v).split(/[、,\n]/).map(s => s.trim()).filter(Boolean).some(s => !/^[^=＝]+[=＝][^=＝]+$/.test(s));
   let temoto, own = null;   // 手もと.json（Irodori の画面で作った音の一覧）・えらんだナソの音
   const toast = m => { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 2200); };
   const local = () => { const d = new Date(Date.now() - new Date().getTimezoneOffset() * 6e4); return d.toISOString().replace('T', ' ').slice(0, 19); };
@@ -91,11 +98,11 @@ window.Gyou = (function () {
   function box(l) {
     if (open !== l.i) return '';
     const it = stateOf(l.i);
-    if (it) return `<li class="gedit"><p class="vnote">この行は頼んであるよ（${esc(it.state === 'えらび待ち' ? '聞きくらべ待ち。いちばん上のカードで選んでね' : it.state)}）。</p><div class="vrow"><button class="mini" data-gact="close">とじる</button></div></li>`;
+    if (it) return `<li class="gedit"><p class="vnote">この行は頼んであるよ（${esc(it.state === 'えらび待ち' ? '聞きくらべ待ち。いちばん上のカードで選ぶか、「直して作り直す」を押してね' : it.state)}）。</p><div class="vrow"><button class="mini" data-gact="close">とじる</button></div></li>`;
     if (ctx.busy) return `<li class="gedit"><p class="err">この作品はいま${esc(ctx.busy)}なので、終わってから直してね。</p><div class="vrow"><button class="mini" data-gact="close">とじる</button></div></li>`;
     return `<li class="gedit"><span class="lbl">✂ 文言（直さなくてもいい。声だけ作り直すこともできるよ）</span>
         <textarea data-gedit="${l.i}" rows="3">${esc(ls.get('cg_gyouDraft', {})[`${key()}_${ctx.ch}_${l.i}`] ?? l.t)}</textarea>
-        <small class="vnote">読みがあやしい字は（ひらがな）を添えると読みやすいよ。例：静謐（せいひつ）</small>
+        ${yomiBox(`data-gyomi="${l.i}"`, ls.get('cg_gyouYomi', {})[`${key()}_${ctx.ch}_${l.i}`] ?? '')}
         <div class="vrow"><button class="send" data-gact="make" data-i="${l.i}">🎙 作り直す（案を3つ）</button><button class="mini" data-gact="close">やめる</button></div>
         ${ownBox(l.i)}</li>`;
   }
@@ -179,8 +186,9 @@ window.Gyou = (function () {
         <div class="play" data-gplay="${esc(it.id)}_${k}"><button class="mini" data-gact="gplay" data-id="${esc(it.id)}" data-k="${k}">▶ 聞く</button></div></div>`;
     return `<article class="card vcard"><div class="vtop"><b>✂ ${esc(who(it.role, it.work, it.ver))}</b><span class="work">${esc(VER[it.ver])}・${esc(it.work)}・第${it.ch}章 ${it.i + 1}行</span></div>
       <div class="gtext">${esc(it.text)}</div>${changed ? `<small class="vnote">もとは：${esc(it.text_old)}</small>` : ''}${it.note ? `<small class="vnote">${esc(it.note)}</small>` : ''}
+      ${it.yomi ? `<small class="vnote">読み（声だけ）：${esc(it.yomi)}</small>` : ''}
       ${done ? `<p class="breply">${done === 'now' ? 'いまのままにするよ' : done === 'again' ? '🔁 新しい案を作ってもらってるよ。できたらここに出るね' : '差し替えて章をつなぎ直してるよ（1〜2分）。できたら ↻ で聞き直せるよ'}</p>` : ''}
-      <div class="cands">${(it.cands || []).map(x => c(x.key)).join('')}${c('now')}</div>${canAgain(it) && !done ? `<div class="vrow"><button class="mini" data-gact="again" data-id="${esc(it.id)}">🔁 もう一回作る（新しい案を3つ）</button></div>` : ''}</article>`;
+      <div class="cands">${(it.cands || []).map(x => c(x.key)).join('')}${c('now')}</div>${canAgain(it) && !done ? `<div class="vrow"><button class="mini" data-gact="again" data-id="${esc(it.id)}">🔁 もう一回作る（新しい案を3つ）</button></div>` : ''}${done || (it.cands || []).some(x => x.key === 'mine') ? '' : redoBox(it)}</article>`;
   }
 
   async function play(id, k, box) {
@@ -197,24 +205,36 @@ window.Gyou = (function () {
     } catch (e) { box.innerHTML = `<small class="err">${esc(e.message)}</small> <button class="mini" data-gact="gplay" data-id="${esc(id)}" data-k="${esc(k)}">もう一度</button>`; }
   }
 
+  function redoBox(it) {
+    if (redo !== it.id) return `<div class="vrow"><button class="mini" data-gact="redo" data-id="${esc(it.id)}">✎ 直して作り直す</button></div>`;
+    const d = redoDr()[it.id] || {};
+    return `<div class="gredo"><span class="lbl">文と演技の印（直さなくてもいい）</span>
+        <textarea data-gredot="${esc(it.id)}" rows="3">${esc(d.t ?? it.text)}</textarea>
+        ${yomiBox(`data-gredoy="${esc(it.id)}"`, d.y ?? it.yomi ?? '')}
+        <div class="vrow"><button class="send" data-gact="remake" data-id="${esc(it.id)}">🎙 この内容で作り直す（案を3つ）</button><button class="mini" data-gact="redoclose">やめる</button></div></div>`;
+  }
+
   async function make(i) {
     const l = lineOf(i);
     const text = (document.querySelector(`[data-gedit="${i}"]`)?.value || '').replace(/\s*\n\s*/g, '').trim();
     if (!text) { toast('文言が空っぽだよ'); return; }
+    const yomi = (document.querySelector(`[data-gyomi="${i}"]`)?.value || '').trim();
+    if (badYomi(yomi)) { toast('読みは「空=そら」の形で書いてね'); changed(true); return; }
     const id = stamp() + '_' + Math.random().toString(36).slice(2, 6);
-    const body = { id, ver: ctx.ver, work: ctx.work, ch: ctx.ch, i, role: l.r, text_old: l.t, text, at: local() };
+    const body = { id, ver: ctx.ver, work: ctx.work, ch: ctx.ch, i, role: l.r, text_old: l.t, text, yomi, at: local() };
     const dir = await GDrive.myFolder(REQ_DIR, 'cg_gyouDir');
     await GDrive.upload(dir, `頼み_${id}.json`, JSON.stringify(body, null, 1));
     sent[id] = body; ls.set('cg_gyouSent', sent);
     const dr = ls.get('cg_gyouDraft', {}); delete dr[`${key()}_${ctx.ch}_${i}`]; ls.set('cg_gyouDraft', dr);
+    const yd = ls.get('cg_gyouYomi', {}); delete yd[`${key()}_${ctx.ch}_${i}`]; ls.set('cg_gyouYomi', yd);
     open = null; changed(true); tick();
     toast('ボスに頼んだよ。案ができたら上に出るね');
   }
   // 同じ行・同じ文言で新しい頼みを送り、前の案は「いまのまま」で片づける（PC 側のしくみは変えていない）
-  async function again(id) {
+  async function again(id, edit) {
     const o = book.find(x => x.id === id); if (!o) return;
     const nid = stamp() + '_' + Math.random().toString(36).slice(2, 6);
-    const body = { id: nid, ver: o.ver, work: o.work, ch: o.ch, i: o.i, role: o.role, text_old: o.text_old, text: o.text, at: local() };
+    const body = { id: nid, ver: o.ver, work: o.work, ch: o.ch, i: o.i, role: o.role, text_old: o.text_old, text: edit ? edit.text : o.text, yomi: edit ? edit.yomi : o.yomi || '', at: local() };
     const dir = await GDrive.myFolder(REQ_DIR, 'cg_gyouDir');
     await GDrive.upload(dir, `頼み_${nid}.json`, JSON.stringify(body, null, 1));
     sent[nid] = body; ls.set('cg_gyouSent', sent);
@@ -232,6 +252,12 @@ window.Gyou = (function () {
   }
 
   document.addEventListener('input', e => {
+    const ds = e.target.dataset || {};
+    if (ds.gredot !== undefined || ds.gredoy !== undefined) {
+      const id = ds.gredot ?? ds.gredoy, d = redoDr();
+      d[id] = { ...d[id], [ds.gredot !== undefined ? 't' : 'y']: e.target.value }; ls.set('cg_gyouRedo', d); return;
+    }
+    if (ds.gyomi !== undefined) { const d = ls.get('cg_gyouYomi', {}); d[`${key()}_${ctx.ch}_${ds.gyomi}`] = e.target.value; ls.set('cg_gyouYomi', d); return; }
     const i = e.target.dataset?.gedit; if (i === undefined) return;
     const dr = ls.get('cg_gyouDraft', {}); dr[`${key()}_${ctx.ch}_${i}`] = e.target.value; ls.set('cg_gyouDraft', dr);
   });
@@ -262,6 +288,18 @@ window.Gyou = (function () {
       if (a === 'again') {
         if (!confirm('新しい案を3つ作り直すね。いま出ている案は消えるよ。いい？')) return;
         b.disabled = true; b.textContent = '送ってるよ…'; await again(b.dataset.id); return;
+      }
+      if (a === 'redo') { redo = b.dataset.id; changed(true); return; }
+      if (a === 'redoclose') { redo = null; changed(true); return; }
+      if (a === 'remake') {
+        const box = b.closest('.gredo');
+        const text = box.querySelector('textarea').value.replace(/\s*\n\s*/g, '').trim(), yomi = box.querySelector('input').value.trim();
+        if (!text) { toast('文言が空っぽだよ'); return; }
+        if (badYomi(yomi)) { toast('読みは「空=そら」の形で書いてね'); return; }
+        if (!confirm('この内容で案を作り直すね。いま出ている案は消えるよ。いい？')) return;
+        b.disabled = true; b.textContent = '送ってるよ…';
+        const id = b.dataset.id; await again(id, { text, yomi });
+        redo = null; const d = redoDr(); delete d[id]; ls.set('cg_gyouRedo', d); changed(true); return;
       }
       if (a === 'pick') {
         if (b.dataset.k !== 'now' && !confirm('この声に差し替えて、章をつなぎ直すね。いい？')) return;

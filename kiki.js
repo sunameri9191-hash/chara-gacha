@@ -785,7 +785,8 @@ window.Kiki = (function () {
   // 行なおしの中身が変わった（帳を読み直した・頼んだ・閉じた など）。打っている途中なら行の一覧は描き直さない
   document.addEventListener('gyou-changed', e => {
     if ($('#v-kiki').hidden || !idx) return;
-    if (!e.detail?.force && works().length && document.activeElement?.matches?.('#kList textarea')) { renderTop(); return; }
+    if (!e.detail?.force && document.activeElement?.closest?.('.gredo')) return;   // カードの直し欄を打っている途中は描き直さない
+    if (!e.detail?.force && document.activeElement?.matches?.('#kList textarea, #kList .gedit input') && works().length) { renderTop(); return; }
     render();
   });
 
