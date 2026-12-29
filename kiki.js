@@ -716,6 +716,34 @@ window.Kiki = (function () {
     renderBox();
     if (n.memo) setTimeout(() => toast('メモ：' + n.memo), 800);
   }
+  // ✂ の頼みを取り消したあと（gyou.js の「取り消してボスに頼む」）：その行を開いて、🟡 の付箋を出す。付箋が無ければ付ける
+  async function toBoss(it) {
+    const wait = async () => { for (let t = 0; busy && t < 100; t++) await new Promise(r => setTimeout(r, 200)); };
+    await wait();
+    if (!worksOf(it.ver).some(w => w.name === it.work)) { toast('取り消したよ'); return; }
+    audio()?.pause(); editing = null;
+    const move = sel.ver !== it.ver || sel.work !== it.work || sel.ch !== it.ch;
+    sel.ver = it.ver; sel.work = it.work; sel.ch = it.ch; saveSel();
+    if (!details[dk()]) await load(); else if (move) { render(); await loadAudio(); }
+    if (sel.ver !== it.ver || sel.work !== it.work || sel.ch !== it.ch) { toast('取り消したよ'); return; }   // 待つ間にナソがほかへ移った
+    // 行の番号は台本の直しでずれることがあるので、文で確かめる
+    const near = lines().filter(l => l.t === it.text_old && (!it.role || l.r === it.role)).sort((a, b) => Math.abs(a.i - it.i) - Math.abs(b.i - it.i));
+    if (!near.length) { render(); toast('取り消したよ。行が見つからなかったので、行をタップして付箋を付けてね'); return; }
+    const i = near[0].i, k = `${sel.ch}_${i}`, n = wn()[k];
+    if (n) {
+      const x = stInfo(k, n);
+      if (n.gyou) delete n.gyou;
+      if ((n.req || n.sent) && x.s === 'doing' && x.who !== '行なおし') { persist(); render(); toast('取り消したよ。この行は、もうボスが直しているところだよ'); return; }
+      if (n.req || n.sent || n.ok) {   // 前の直しが済んでいる付箋は 🟡 に戻す（again と同じ形）
+        (n.hist ||= []).push({ req: n.req, sent: n.sent, ok: n.ok, back: local() });
+        delete n.req; delete n.sent; delete n.ok; n.again = local();
+      }
+      persist();
+    }
+    mark(i);
+    toast('取り消したよ。メモを書いて「付箋を付ける」を押してね');
+  }
+  document.addEventListener('gyou-boss', e => toBoss(e.detail).catch(err => toast(err.message)));
   function go(k) {
     const [ch, i] = k.split('_').map(Number);
     if (ch !== sel.ch) { sel.ch = ch; saveSel(); editing = null; render(); loadAudio().then(() => seek(i)); return; }

@@ -55,7 +55,7 @@ window.Gyou = (function () {
   // 帳（PC）＋まだ拾われていない頼み（スマホ）
   function items() {
     const out = Object.values(sent).map(d => ({ ...d, state: '送った' }));
-    return out.concat(book).sort((a, b) => String(b.at).localeCompare(String(a.at)));
+    return out.concat(book).filter(it => !(picked[it.id] === 'boss' && ST[it.state] !== 'ok')).sort((a, b) => String(b.at).localeCompare(String(a.at)));
   }
 
   // 役の欄の「ナソ」は、画面では作品のヒロインの名前で出す（2026-12-27 ナソ）。台本・頼みの中身は「ナソ」のまま（声の配役がそれを使う）。
@@ -94,11 +94,14 @@ window.Gyou = (function () {
     return `<span class="chip ${ST[it.state] === 'pick' ? 'ok' : 'pending'}">✂${esc(it.state === 'えらび待ち' ? '聞きくらべ待ち' : it.state)}</span>`;
   }
   const isOpen = i => open === i;
+  // 「取り消してボスに頼む」（2026-12-30 ナソ）。PC にまだ届いていない頼みは、取り消しが先に着くと無視されるので、届いてから出す
+  const canBoss = it => it.state !== '送った' && ST[it.state] !== 'ok' && !picked[it.id];
+  const bossBtn = it => canBoss(it) ? `<button class="mini" data-gact="boss" data-id="${esc(it.id)}">↩ 取り消してボスに頼む</button>` : '';
   // 行の下に出す、直す箱
   function box(l) {
     if (open !== l.i) return '';
     const it = stateOf(l.i);
-    if (it) return `<li class="gedit"><p class="vnote">この行は頼んであるよ（${esc(it.state === 'えらび待ち' ? '聞きくらべ待ち。いちばん上のカードで選ぶか、「直して作り直す」を押してね' : it.state)}）。</p><div class="vrow"><button class="mini" data-gact="close">とじる</button></div></li>`;
+    if (it) return `<li class="gedit"><p class="vnote">この行は頼んであるよ（${esc(it.state === 'えらび待ち' ? '聞きくらべ待ち。いちばん上のカードで選ぶか、「直して作り直す」を押してね' : it.state)}）。</p><div class="vrow">${bossBtn(it)}<button class="mini" data-gact="close">とじる</button></div></li>`;
     if (ctx.busy) return `<li class="gedit"><p class="err">この作品はいま${esc(ctx.busy)}なので、終わってから直してね。</p><div class="vrow"><button class="mini" data-gact="close">とじる</button></div></li>`;
     return `<li class="gedit"><span class="lbl">✂ 文言（直さなくてもいい。声だけ作り直すこともできるよ）</span>
         <textarea data-gedit="${l.i}" rows="3">${esc(ls.get('cg_gyouDraft', {})[`${key()}_${ctx.ch}_${l.i}`] ?? l.t)}</textarea>
@@ -175,7 +178,7 @@ window.Gyou = (function () {
     const cls = { pend: 'pending', ok: 'ok', ng: 'botsu' }[ST[it.state]] || '';
     const changed = it.text && it.text !== it.text_old;
     return `<div class="gbook"><div class="vtop"><span class="work">${esc(VER[it.ver])}・${esc(it.work)}・第${it.ch}章 ${it.i + 1}行${it.role ? `（${esc(who(it.role, it.work, it.ver))}）` : ''}</span><span class="chip ${cls}">${esc(it.state === '送った' ? 'PC に届くのを待ってる' : it.state)}</span></div>
-      <div class="gtext">${esc(it.text)}</div>${changed ? `<small class="vnote">もとは：${esc(it.text_old)}</small>` : ''}${it.note ? `<small class="vnote">${esc(it.note)}</small>` : ''}</div>`;
+      <div class="gtext">${esc(it.text)}</div>${changed ? `<small class="vnote">もとは：${esc(it.text_old)}</small>` : ''}${it.note ? `<small class="vnote">${esc(it.note)}</small>` : ''}${canBoss(it) ? `<div class="vrow">${bossBtn(it)}</div>` : ''}</div>`;
   }
   // もう一回作る（2026-12-23 ナソの希望）。ナソの音の聞きくらべと、種で声が決まっている役（案1つ）には出さない
   const canAgain = it => (it.cands || []).length > 1 && !it.cands.some(x => x.key === 'mine');
@@ -188,7 +191,7 @@ window.Gyou = (function () {
       <div class="gtext">${esc(it.text)}</div>${changed ? `<small class="vnote">もとは：${esc(it.text_old)}</small>` : ''}${it.note ? `<small class="vnote">${esc(it.note)}</small>` : ''}
       ${it.yomi ? `<small class="vnote">読み（声だけ）：${esc(it.yomi)}</small>` : ''}
       ${done ? `<p class="breply">${done === 'now' ? 'いまのままにするよ' : done === 'again' ? '🔁 新しい案を作ってもらってるよ。できたらここに出るね' : '差し替えて章をつなぎ直してるよ（1〜2分）。できたら ↻ で聞き直せるよ'}</p>` : ''}
-      <div class="cands">${(it.cands || []).map(x => c(x.key)).join('')}${c('now')}</div>${canAgain(it) && !done ? `<div class="vrow"><button class="mini" data-gact="again" data-id="${esc(it.id)}">🔁 もう一回作る（新しい案を3つ）</button></div>` : ''}${done || (it.cands || []).some(x => x.key === 'mine') ? '' : redoBox(it)}</article>`;
+      <div class="cands">${(it.cands || []).map(x => c(x.key)).join('')}${c('now')}</div>${canAgain(it) && !done ? `<div class="vrow"><button class="mini" data-gact="again" data-id="${esc(it.id)}">🔁 もう一回作る（新しい案を3つ）</button></div>` : ''}${done || (it.cands || []).some(x => x.key === 'mine') ? '' : redoBox(it)}${canBoss(it) ? `<div class="vrow">${bossBtn(it)}</div>` : ''}</article>`;
   }
 
   async function play(id, k, box) {
@@ -251,6 +254,17 @@ window.Gyou = (function () {
     toast(k === 'now' ? 'いまのままにしたよ' : '差し替えを頼んだよ');
   }
 
+  // 頼みを「いまのまま」で片づけて、その行の付箋を開く（付箋は kiki.js の toBoss）。PC 側は、作っている途中なら作り終わってから捨てる
+  async function boss(id) {
+    const it = book.find(x => x.id === id); if (!it) return;
+    const dir = await GDrive.myFolder(REQ_DIR, 'cg_gyouDir');
+    await GDrive.upload(dir, `えらぶ_${id}_${stamp()}.json`, JSON.stringify({ id, pick: 'now', at: new Date().toISOString() }));
+    picked[id] = 'boss'; ls.set('cg_gyouPicked', picked);
+    if (redo === id) redo = null;
+    close(); changed(true);
+    document.dispatchEvent(new CustomEvent('gyou-boss', { detail: it }));
+  }
+
   document.addEventListener('input', e => {
     const ds = e.target.dataset || {};
     if (ds.gredot !== undefined || ds.gredoy !== undefined) {
@@ -288,6 +302,10 @@ window.Gyou = (function () {
       if (a === 'again') {
         if (!confirm('新しい案を3つ作り直すね。いま出ている案は消えるよ。いい？')) return;
         b.disabled = true; b.textContent = '送ってるよ…'; await again(b.dataset.id); return;
+      }
+      if (a === 'boss') {
+        if (!confirm('この行の作り直しを取り消すね。声と文は、いまのまま変わらないよ。いい？')) return;
+        b.disabled = true; b.textContent = '取り消してるよ…'; await boss(b.dataset.id); return;
       }
       if (a === 'redo') { redo = b.dataset.id; changed(true); return; }
       if (a === 'redoclose') { redo = null; changed(true); return; }
