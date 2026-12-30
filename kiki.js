@@ -349,7 +349,7 @@ window.Kiki = (function () {
     persist(); render(); toast('🟡 に戻したよ。メモを書き足して、また依頼してね');
   }
   // 「まだ直したい」のまちがい押しを取り消す（2026-12-28 ナソ）。hist の最後に前の状態が残っていて、まだ頼み直していない付箋だけ
-  const canUndo = n => { const h = n?.hist?.at(-1); return !!(n?.again && !n.req && !n.sent && !n.gyou && !n.ok && h && (h.req || h.sent || h.gyou || h.ok)); };
+  const canUndo = n => { const h = n?.hist?.at(-1); return !!(n?.again && !n.req && !n.sent && !n.gyou && !n.ok && h && (h.req || h.sent || h.gyou || h.ok) && !(n.moved >= h.back)); };   // 行を移した付箋は、前の行での頼みには戻せない
   const undoBtn = (k, n) => canUndo(n) ? `<button class="mini" data-kact="unagain" data-k="${k}">↩ 「まだ直したい」を取り消す</button>` : '';
   function unagain(k) {
     const n = wn()[k]; if (!canUndo(n)) return;
@@ -476,7 +476,7 @@ window.Kiki = (function () {
     return `<li class="gedit kedit"><span class="lbl">✋ どこが気になる？（あとで決めてもいいよ）</span>
       <div class="vrow">${Object.entries(kinds()).map(([k, v]) => `<button class="opt" data-kact="kind" data-k="${k}" aria-pressed="${n.kind === k}">${v}</button>`).join('')}</div>
       <textarea data-kmemo="${l.i}" rows="2" placeholder="ひとことメモ（なくてもいい）">${esc(n.memo || '')}</textarea>
-      ${canUndo(n) ? `<div class="vrow">${undoBtn(k, n)}</div>` : ''}<div class="vrow"><button class="send" data-kact="save" data-i="${l.i}">付箋を付ける</button>${n.at ? `<button class="mini" data-kact="unmark" data-i="${l.i}">付箋をはがす</button>` : ''}<button class="mini" data-kact="close">とじる</button></div></li>`;
+      ${n.at ? `<div class="vrow kmv"><small>行がちがう？</small><button class="mini" data-kact="mv" data-k="${k}" data-d="-1">↑ 1つ前の行へ</button><button class="mini" data-kact="mv" data-k="${k}" data-d="1">↓ 次の行へ</button></div>` : ''}${canUndo(n) ? `<div class="vrow">${undoBtn(k, n)}</div>` : ''}<div class="vrow"><button class="send" data-kact="save" data-i="${l.i}">付箋を付ける</button>${n.at ? `<button class="mini" data-kact="unmark" data-i="${l.i}">付箋をはがす</button>` : ''}<button class="mini" data-kact="close">とじる</button></div></li>`;
   }
   // 付箋のまとめ（作品ごと）と、白あんに送ったもののようす
   function renderBox() {
@@ -507,7 +507,7 @@ window.Kiki = (function () {
     const w = works().find(x => x.name === sel.work), c = w?.chs.find(x => x.ch === sel.ch);
     const k = ak();
     if (!c || audioKey === k) return;
-    audioKey = k; cur = -1;
+    audioKey = k; cur = -1; tapped = -1; from = 0;
     const box = $('#kPlayer');
     box.innerHTML = '<small>音を取ってきてるよ…（1章で数MB）</small>';
     try {
@@ -519,14 +519,16 @@ window.Kiki = (function () {
       }
       if (audioKey !== k) return;
       box.innerHTML = `<audio controls preload="auto" src="${url}"></audio>
-        <div class="vrow kbar"><button class="mini" data-kact="back">⏪ 5秒</button><button class="send" data-kact="mark">✋ ここ気になる</button></div>`;
+        <div class="vrow kbar"><button class="mini" data-kact="back">⏪ 5秒</button><button class="send" data-kact="mark">✋ ここ気になる<small class="kto"></small></button></div>`;
       const a = box.querySelector('audio');
       a.addEventListener('timeupdate', onTime);
+      a.addEventListener('seeking', () => onSeek(a));
       a.addEventListener('play', () => skipOn(a));
       a.addEventListener('pause', () => { if (a.ended || audioKey !== k) return; if (finished === k) { finished = ''; return; } const p = ls.get('cg_kikiPos', {}); p[k] = a.currentTime; ls.set('cg_kikiPos', p); persist(); });
       a.addEventListener('ended', () => finish(k));
       const at = ls.get('cg_kikiPos', {})[k];
-      if (at) a.currentTime = at;
+      if (at) { from = at; a.currentTime = at; }
+      showTo(a, lineAt(at || 0));
     } catch (e) { box.innerHTML = `<small class="err">${esc(e.message)}</small> <button class="mini" data-kact="reaudio">もう一度</button>`; }
   }
   // 章を聞き終わった
@@ -542,7 +544,7 @@ window.Kiki = (function () {
     if (a.paused || !times().length) return false;
     const i = lineAt(a.currentTime), sk = i >= 0 && !diffOf(sel.ch)?.same && skipAt(i); if (!sk) return false;
     const ts = times();
-    if (sk[1] + 1 < ts.length) { a.currentTime = ts[sk[1] + 1]; return true; }
+    if (sk[1] + 1 < ts.length) { jump = a.currentTime; a.currentTime = ts[sk[1] + 1]; return true; }
     finished = audioKey; a.pause();
     a.currentTime = sk[0] > 0 && skipAt(0) ? ts[skipAt(0)[1] + 1] : 0;   // もう一度流すときは、最初の聞く行から
     finish(audioKey); return true;
@@ -554,8 +556,8 @@ window.Kiki = (function () {
   }
   let posT = 0;
   function onTime(e) {
-    const a = e.target; if (skipOn(a)) return;
-    const i = lineAt(a.currentTime);
+    const a = e.target; if (a !== audio() || skipOn(a)) return;   // 章を変えた直後に届く、前の章の分は見ない
+    const i = lineAt(a.currentTime); showTo(a, i);
     if (Date.now() - posT > 3000) { posT = Date.now(); const p = ls.get('cg_kikiPos', {}); p[audioKey] = a.currentTime; ls.set('cg_kikiPos', p); }
     if (i === cur) return;
     document.querySelector('.kline.now')?.classList.remove('now');
@@ -564,6 +566,23 @@ window.Kiki = (function () {
     if (li) { li.classList.add('now'); if (follow && editing === null && !a.paused) li.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
   }
   const audio = () => $('#kPlayer audio');
+  // ✋ を押したとき、どの行に付けるか（2026-12-31 ナソ「押している間に次の行へ行って、1行ずれて付く」）
+  //   行をタップして聞いた … その行の終わりから2.5秒か、行の始まりから5秒までは、次の行へ進んでいてもタップした行
+  //   流して聞いている … 次の行に入って1.5秒までは、1つ前の行（続けて流れてきたときだけ）
+  let tapped = -1, tapEnd = 0, from = 0, jump = -1;   // タップした行・そこまでに押せばタップした行に付く秒・流し始めた秒・たたんだ行を飛ばす直前の秒（飛ばしていなければ -1）
+  function onSeek(a) {
+    const t = a.currentTime;
+    if (jump >= 0) { if (tapped >= 0) tapEnd = jump <= tapEnd ? t + tapEnd - jump : -1; jump = -1; }   // たたんだ行を自動で飛ばしただけなら、残りの秒を引きつぐ
+    else if (tapped >= 0 && Math.abs(t - times()[tapped]) > 0.5) tapped = -1;   // 自分でバーを動かした
+    from = t;
+  }
+  function markAt(t, i = lineAt(t)) {
+    const ts = times();
+    if (tapped >= 0 && t <= tapEnd) return tapped;
+    if (i > 0 && t - ts[i] < 1.5 && from < ts[i] - 0.3 && !skipAt(i - 1)) return i - 1;
+    return Math.max(0, i);
+  }
+  function showTo(a, i) { const e = $('#kPlayer .kto'); if (!e) return; const s = times().length ? `（${markAt(a.currentTime, i) + 1}行）` : ''; if (e.textContent !== s) e.textContent = s; }
 
   // ---------- 付箋 ----------
   function mark(i) {
@@ -572,6 +591,20 @@ window.Kiki = (function () {
     if (!nn[k]) { nn[k] = { kind: '', memo: '', text: l.t, role: l.r, at: local() }; persist(); }
     editing = i; renderList(); renderBox(); headCount();
     document.querySelector('.kedit')?.scrollIntoView({ block: 'center' });
+  }
+  // 付いた行がちがったとき、付箋を前後の行へ移す（2026-12-31）。書きかけのメモも持っていく。文と役は移した先のもの
+  function moveNote(k, d) {
+    const nn = wn(), n = nn[k], [ch, i] = k.split('_').map(Number), j = i + d, l = lines().find(x => x.i === j);
+    if (!n || ch !== sel.ch || !l) return;
+    if (nn[`${ch}_${j}`]) { toast(`${j + 1}行には、もう付箋があるよ`); return; }
+    const memo = document.querySelector(`[data-kmemo="${i}"]`)?.value;
+    delete nn[k];
+    nn[`${ch}_${j}`] = { ...n, memo: memo === undefined ? n.memo : memo.trim(), text: l.t, role: l.r, ...(n.hist ? { moved: local() } : {}) };
+    persist();
+    const sk = skipAt(j); if (sk) openSkip.add(skipKey(ch, sk[0]));
+    editing = j; renderList(); renderBox(); headCount();
+    document.querySelector('.kedit')?.scrollIntoView({ block: 'center' });
+    toast(`${j + 1}行に移したよ`);
   }
   function headCount() { const keep = editing; render(); editing = keep; }
   function persist(work = nk()) {
@@ -754,7 +787,7 @@ window.Kiki = (function () {
     const t = times()[i], a = audio(), sk = skipAt(i);
     if (sk) { openSkip.add(skipKey(sel.ch, sk[0])); renderList(); }   // たたんである行へ飛ぶときは開く
     const li = document.querySelector(`.kline[data-i="${i}"]`); li?.scrollIntoView({ block: 'center' });
-    if (a && t !== undefined) { a.currentTime = t; a.play().catch(() => { }); }
+    if (a && t !== undefined) { tapped = i; tapEnd = Math.max((times()[i + 1] ?? Infinity) + 2.5, t + 5); a.currentTime = t; a.play().catch(() => { }); }
   }
 
   // ---------- 操作 ----------
@@ -782,7 +815,8 @@ window.Kiki = (function () {
         if (wn()[`${sel.ch}_${i}`] && editing !== i) { editing = i; renderList(); return; }
         seek(i); return;
       }
-      if (a === 'mark') { const x = audio(); const i = cur >= 0 ? cur : 0; x?.pause(); mark(i); return; }
+      if (a === 'mark') { const x = audio(), i = x ? markAt(x.currentTime) : Math.max(0, cur); x?.pause(); mark(i); if (x) { tapped = -1; from = x.currentTime; showTo(x, lineAt(from)); } return; }   // 続けて押したら、いまの行
+      if (a === 'mv') { moveNote(b.dataset.k, +b.dataset.d); return; }
       if (a === 'back') { const x = audio(); if (x) x.currentTime = Math.max(0, x.currentTime - 5); return; }
       if (a === 'kind') {
         const n = wn()[`${sel.ch}_${editing}`]; if (!n) return;
