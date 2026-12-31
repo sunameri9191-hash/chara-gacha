@@ -294,3 +294,8 @@ details.old{margin-top:6px}details.old summary{font-size:13px;color:var(--mut);c
 .kline.kins{border-left:5px solid #f4b8a6} .kline.kfresh{border-left:5px solid var(--coral)}
 .kfoc .kline.kold:not(.now):not(.marked){opacity:.55}
 .chip.knew{background:#ffe3da;color:#a8391b}
+/* 2026-12-31 付箋の種類6つ・🎤 */
+.kkinds{margin-bottom:8px}
+.kedit .kkinds .opt{flex:1 1 30%;height:auto;min-height:40px;line-height:1.25;padding:6px 4px;font-size:13px}
+.kmicrow{align-items:center} .kmicrow small{color:var(--mut);font-size:11px}
+.kmic{min-height:40px} .kmic.on{background:var(--coral);color:#fff}
