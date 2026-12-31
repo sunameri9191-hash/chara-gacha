@@ -21,7 +21,7 @@ window.Kiki = (function () {
   const { ls } = GDrive;
   const DIR = '_行なおし', OUT_DIR = '聞いてチェック';
   // 2026-12-31 付箋の種類を6つに（ナソ「私が依頼を出した傾向を見て、新しい形に」→「このタブでやってほしいな」）。展開・流れは「作品全体へのお願い」の欄で書く
-  const PICK = { act: '演技・気持ち', line: 'セリフ・話', voice: '音が変・声がちがう', read: '読み', pace: '間・速さ', cut: 'いらない' };
+  const PICK = { act: '演技・気持ち', line: 'セリフ・話', voice: '音が変・声がちがう', read: '読み・イントネーション', pace: '間・速さ', cut: 'いらない' };
   const KIND = { ...PICK, word: '言い回し', flow: '展開・流れ' };   // word・flow は前の種類。付けてある付箋の表示にだけ使う
   const KCLS = { act: 'pending', line: 'fix', voice: 'fix', read: 'ok', pace: 'ok', cut: 'botsu', word: 'fix', flow: 'pending' };
 
