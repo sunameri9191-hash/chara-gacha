@@ -174,7 +174,9 @@ window.Kiki = (function () {
   // 前の版の作品を引っこめる（2026-12-29 ナソ「聞くタブの作品も結局今はゼロになっていい」）。_行なおし/聞くタブ_引っこめ.json の
   // before（時刻）より前に作った音の作品は出さない。目次の at＝全部の章がそろった作品の、いちばん古い章の音ができた時刻（秒）。
   // at が before より新しくなる（＝全部の章を作り直した）と、また出る。show の作品（"yt_作品名"）はいつも出す。ファイルが無い・before が空なら全部出す。
-  const hidden = w => { const t = Date.parse(hide?.before || ''); return !!t && !hide.show?.includes(`${w.ver}_${w.name}`) && !((w.at || 0) * 1000 > t); };
+  // 2026-12-31 ナソ「もう声ができていて、公開できるものは置いといて」で、YouTube 用は全部 show に入れた。before より前の音の作品には［前の版］と出す
+  const older = w => { const t = Date.parse(hide?.before || ''); return !!t && !((w.at || 0) * 1000 > t); };
+  const hidden = w => older(w) && !hide.show?.includes(`${w.ver}_${w.name}`);
   const worksOf = v => (idx?.works || []).filter(w => w.ver === v && !hidden(w)).sort((a, b) => reserved(a.name, v) - reserved(b.name, v) || rank(a.name) - rank(b.name) || noOf(a.name) - noOf(b.name));
   const works = () => worksOf(sel.ver);
   const lines = () => details[dk()]?.chs?.[String(sel.ch)] || [];
@@ -371,7 +373,7 @@ window.Kiki = (function () {
       const d = ls.get('cg_kikiOneDraft', {})[nk()] || {};
       box.innerHTML = `<details class="kone"${oneOpen ? ' open' : ''}><summary id="kOneSum">${oneTitle(l.n)}</summary>
         <p class="vnote">いま選んでいる「${esc(w.name)}」（${VER[sel.ver]}）の全体について、ボスに伝えたいことを書く所だよ。全部聞き終わる前でも送れるよ。</p>
-        <label>ボスに伝えたいこと（展開・流れ・イントネーションなど）<textarea data-kone="memo" rows="3" maxlength="1000" placeholder="例：第3章から急に仲良くなった感じがする。間に一場面ほしい">${esc(d.memo || '')}</textarea></label>${micBtn('kone')}
+        <label>ボスに伝えたいこと（展開・流れ・イントネーションなど）<textarea data-kone="memo" rows="3" maxlength="1000" placeholder="例：第3章から急に仲良くなった感じがする。間に一場面ほしい">${esc(d.memo || '')}</textarea></label><div class="vrow">${micBtn('kone')}</div>
         <p class="vnote">読み方を直したい言葉があるときは、下に書いてね（なくてもいい）</p>
         <label>直したい言葉<input data-kone="word" maxlength="30" placeholder="例：獣神" value="${esc(d.word || '')}"></label>
         <label>読み方（分かるときだけ）<input data-kone="yomi" maxlength="60" placeholder="例：じゅうじん" value="${esc(d.yomi || '')}"></label>
@@ -441,7 +443,7 @@ window.Kiki = (function () {
     let h = `<div class="vrow gver">${['yt', 'nasu', 'seijin'].filter(v => worksOf(v).length).map(v => `<button class="opt" data-kact="ver" data-v="${v}" aria-pressed="${sel.ver === v}">${VER[v]}</button>`).join('')}</div>`;
     h += `<select class="gsel" data-ksel="work">${ws.map(x => {
       const n = Object.keys(notes[nk(x.name)] || {}).length, d = x.chs.filter(c => isDone(c.ch, x.name)).length, c = checkCount(x.name, sel.ver);
-      return `<option value="${esc(x.name)}" ${x.name === sel.work ? 'selected' : ''}>${esc(x.name)}（${d}/${x.chs.length}章${n ? `・付箋${n}` : ''}${c ? `・確認待ち${c}` : ''}）${reserved(x.name, sel.ver) ? '［予約ずみ］' : ''}${x.busy ? `（${esc(x.busy)}）` : ''}</option>`;
+      return `<option value="${esc(x.name)}" ${x.name === sel.work ? 'selected' : ''}>${esc(x.name)}（${d}/${x.chs.length}章${n ? `・付箋${n}` : ''}${c ? `・確認待ち${c}` : ''}）${older(x) ? '［前の版］' : ''}${reserved(x.name, sel.ver) ? '［予約ずみ］' : ''}${x.busy ? `（${esc(x.busy)}）` : ''}</option>`;
     }).join('')}</select>`;
     h += renderFocus(w);
     if (w) h += `<div class="wtabs gch">${w.chs.map(c => {
@@ -455,7 +457,9 @@ window.Kiki = (function () {
   }
   // 上：行なおしの聞きくらべ待ち・頼んだ行（版・作品に関係なく全部）
   function renderTop() {
-    const g = Gyou.top(hide?.before ? it => worksOf(it.ver).some(w => w.name === it.work) : null);   // 引っこめた作品の分は出さない
+    // 引っこめた作品の分は出さない。前の版の作品は、引っこめた後に頼んだ分だけ出す（昔の頼みが上に戻ってこないように）
+    const t0 = Date.parse(hide?.before || ''), at = it => Date.parse(String(it.at).replace(' ', 'T'));
+    const g = Gyou.top(t0 ? it => worksOf(it.ver).some(w => w.name === it.work && (!older(w) || at(it) > t0)) : null);
     $('#kPick').innerHTML = g.pick; $('#kBook').innerHTML = g.book; $('#kDone').innerHTML = g.done;
     return g;
   }
@@ -534,8 +538,8 @@ window.Kiki = (function () {
       <div class="vrow"><button class="mini" data-kact="unok" data-k="${k}">確認OKを取り消す</button><button class="mini" data-kact="again" data-k="${k}">🟡 まだ直したい</button><button class="mini" data-kact="close">とじる</button></div></li>`;
     return `<li class="gedit kedit"><span class="lbl">✋ どこが気になる？（あとで決めてもいいよ）</span>${n.kind && !PICK[n.kind] ? `<small class="vnote">いまの種類：${KIND[n.kind]}（前の種類。このままでもいいよ）</small>` : ''}
       <div class="vrow kkinds">${Object.entries(PICK).map(([k, v]) => `<button class="opt" data-kact="kind" data-k="${k}" aria-pressed="${n.kind === k}">${v}</button>`).join('')}</div>
-      <textarea data-kmemo="${l.i}" rows="2" placeholder="ひとことメモ（なくてもいい）">${esc(n.memo || '')}</textarea>${micBtn('kmemo')}
-      ${times().length ? `<div class="vrow"><button class="mini" data-kact="line" data-i="${l.i}">▶ この行をもう一度</button></div>` : ''}${n.at ? `<div class="vrow kmv"><small>行がちがう？</small><button class="mini" data-kact="mv" data-k="${k}" data-d="-1">↑ 1つ前の行へ</button><button class="mini" data-kact="mv" data-k="${k}" data-d="1">↓ 次の行へ</button></div>` : ''}${canUndo(n) ? `<div class="vrow">${undoBtn(k, n)}</div>` : ''}<div class="vrow"><button class="send" data-kact="save" data-i="${l.i}">付箋を付ける</button>${n.at ? `<button class="mini" data-kact="unmark" data-i="${l.i}">付箋をはがす</button>` : ''}<button class="mini" data-kact="close">とじる</button></div></li>`;
+      <textarea data-kmemo="${l.i}" rows="2" placeholder="ひとことメモ（なくてもいい）">${esc(n.memo || '')}</textarea>
+      <div class="vrow kyoko">${micBtn('kmemo')}${times().length ? `<button class="mini" data-kact="line" data-i="${l.i}">▶ この行をもう一度</button>` : ''}</div>${canUndo(n) ? `<div class="vrow">${undoBtn(k, n)}</div>` : ''}<div class="vrow kyoko"><button class="send" data-kact="save" data-i="${l.i}">付箋を付ける</button>${n.at ? `<button class="mini" data-kact="unmark" data-i="${l.i}">付箋をはがす</button>` : ''}<button class="mini" data-kact="close">とじる</button></div></li>`;
   }
   // 白あんに送ったもののようす（付箋を種類ごとに並べたまとめは、2026-12-31 ナソ「いらない」で外した。付箋はセリフの行で見る）
   function renderBox() {
@@ -675,20 +679,6 @@ window.Kiki = (function () {
     if (!nn[k]) { nn[k] = { kind: '', memo: '', text: l.t, role: l.r, at: local() }; persist(); }
     editing = i; renderList(); renderBox(); headCount();
     document.querySelector('.kedit')?.scrollIntoView({ block: 'center' });
-  }
-  // 付いた行がちがったとき、付箋を前後の行へ移す（2026-12-31）。書きかけのメモも持っていく。文と役は移した先のもの
-  function moveNote(k, d) {
-    const nn = wn(), n = nn[k], [ch, i] = k.split('_').map(Number), j = i + d, l = lines().find(x => x.i === j);
-    if (!n || ch !== sel.ch || !l) return;
-    if (nn[`${ch}_${j}`]) { toast(`${j + 1}行には、もう付箋があるよ`); return; }
-    const memo = document.querySelector(`[data-kmemo="${i}"]`)?.value;
-    delete nn[k];
-    nn[`${ch}_${j}`] = { ...n, memo: memo === undefined ? n.memo : memo.trim(), text: l.t, role: l.r, ...(n.hist ? { moved: local() } : {}) };
-    persist();
-    const sk = skipAt(j); if (sk) openSkip.add(skipKey(ch, sk[0]));
-    editing = j; renderList(); renderBox(); headCount();
-    document.querySelector('.kedit')?.scrollIntoView({ block: 'center' });
-    toast(`${j + 1}行に移したよ`);
   }
   function headCount() { const keep = editing; render(); editing = keep; }
   function persist(work = nk()) {
@@ -879,8 +869,8 @@ window.Kiki = (function () {
   //   Web Speech API。声は Google に送られて文字になる。Android の Chrome は続けて聞く・途中経過が当てにならないので、1回押したらひと区切りだけ聞いて書き足す
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   let mic = null;   // { rec, t: 'kmemo'|'kone', k: 付箋の鍵, key: 作品の鍵 }
-  const micLabel = t => mic?.t === t ? '🔴 聞いてるよ（押すと終わり）' : '🎤 声で書く';
-  const micBtn = t => SR ? `<div class="vrow kmicrow"><button type="button" class="mini kmic${mic?.t === t ? ' on' : ''}" data-kact="mic" data-t="${t}">${micLabel(t)}</button><small>声は Google に送られて文字になるよ</small></div>` : '';
+  const micLabel = t => mic?.t === t ? '🔴 聞いてるよ' : '🎤 声で書く';
+  const micBtn = t => SR ? `<button type="button" class="mini kmic${mic?.t === t ? ' on' : ''}" data-kact="mic" data-t="${t}">${micLabel(t)}</button>` : '';
   const micDraw = () => document.querySelectorAll('.kmic').forEach(b => { b.textContent = micLabel(b.dataset.t); b.classList.toggle('on', mic?.t === b.dataset.t); });
   function micPut(m, text) {
     const join = o => (o || '').trim() ? `${o.trimEnd()} ${text}` : text;
@@ -943,8 +933,7 @@ window.Kiki = (function () {
       }
       if (a === 'mark' && held()) { audio()?.pause(); document.querySelector('.kedit')?.scrollIntoView({ block: 'center' }); return; }   // もう箱を開いている：書きかけを消さずに、箱へ戻るだけ
       if (a === 'mark') { const x = audio(), i = x ? markAt(x.currentTime) : Math.max(0, cur); x?.pause(); mark(i); if (x) { tapped = -1; from = x.currentTime; showTo(x, lineAt(from)); } return; }   // 続けて押したら、いまの行
-      if (mic && ['one', 'req', 'mv'].includes(a)) { mic.rec.stop(); toast('🎤 の聞き取りを終わらせるね。文字が入ったら、もう一度押してね'); return; }
-      if (a === 'mv') { audio()?.pause(); moveNote(b.dataset.k, +b.dataset.d); return; }
+      if (mic && ['one', 'req'].includes(a)) { mic.rec.stop(); toast('🎤 の聞き取りを終わらせるね。文字が入ったら、もう一度押してね'); return; }
       if (a === 'back') { const x = audio(); if (x) x.currentTime = Math.max(0, x.currentTime - 5); return; }
       if (a === 'kind') {
         const n = wn()[`${sel.ch}_${editing}`]; if (!n) return;
