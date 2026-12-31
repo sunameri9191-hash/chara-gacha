@@ -81,10 +81,12 @@ window.Gyou = (function () {
   function top(only) {   // only＝出す頼みだけ通す関数（聞くタブが引っこめた作品の分を外す）
     const its = items().filter(it => !only || only(it)), waiting = its.filter(it => it.state === 'えらび待ち' && !picked[it.id]).length;
     const active = its.filter(it => ST[it.state] !== 'ok' || Date.now() - Date.parse(String(it.updated || it.at).replace(' ', 'T')) < 864e5);
-    const pick = active.filter(it => it.state === 'えらび待ち').map(pickCard).join('');
-    const rest = active.filter(it => it.state !== 'えらび待ち');
-    const bk = rest.length ? `<details class="vdone"${fold('book', rest.some(it => ST[it.state] === 'pend' || it.state === '失敗'))}><summary>✂ 頼んだ行（${rest.length}）</summary>${rest.map(bookRow).join('')}</details>` : '';
-    return { pick, book: bk, waiting };
+    // まだ選んでいないカードを先に。終わったもの（差し替え済み・やめた）は done に分けて、ページのいちばん下へ（2026-12-31 ナソ）
+    const pick = active.filter(it => it.state === 'えらび待ち').sort((a, b) => !!picked[a.id] - !!picked[b.id]).map(pickCard).join('');
+    const rest = active.filter(it => it.state !== 'えらび待ち' && ST[it.state] !== 'ok'), old = active.filter(it => ST[it.state] === 'ok');
+    const bk = rest.length ? `<details class="vdone"${fold('book', true)}><summary>✂ 頼んだ行（まだ途中 ${rest.length}）</summary>${rest.map(bookRow).join('')}</details>` : '';
+    const done = old.length ? `<details class="vdone"${fold('bookdone', false)}><summary>✂ 頼んだ行で終わったもの（${old.length}）</summary>${old.map(bookRow).join('')}</details>` : '';
+    return { pick, book: bk, done, waiting };
   }
   function stateOf(i) {
     return items().find(it => it.ver === ctx.ver && it.work === ctx.work && it.ch === ctx.ch && it.i === i && ST[it.state] !== 'ok' && it.state !== '失敗');

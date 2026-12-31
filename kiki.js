@@ -88,7 +88,7 @@ window.Kiki = (function () {
 
   async function load(force) {
     const hd = document.querySelector('header'); if (hd) document.documentElement.style.setProperty('--hh', hd.offsetHeight + 'px');
-    if (!GDrive.saved()) { $('#kSum').innerHTML = '<button class="mini login" data-act="login">🔑 Google でログイン</button>'; $('#kHead').innerHTML = $('#kList').innerHTML = $('#kBox').innerHTML = $('#kPick').innerHTML = $('#kBook').innerHTML = ''; return; }
+    if (!GDrive.saved()) { $('#kSum').innerHTML = '<button class="mini login" data-act="login">🔑 Google でログイン</button>'; $('#kHead').innerHTML = $('#kList').innerHTML = $('#kBox').innerHTML = $('#kPick').innerHTML = $('#kBook').innerHTML = $('#kDone').innerHTML = ''; return; }
     if (busy) return; busy = true;
     try {
       if (!idx || force) { $('#kSum').textContent = '読みこみ中…'; const h = await readJson(DIR + '/聞くタブ_引っこめ.json'); idx = await readJson(DIR + '/目次.json'); hide = h; details = {}; bases = {}; migrate(); }
@@ -428,7 +428,7 @@ window.Kiki = (function () {
   // ---------- 画面 ----------
   function renderEmpty() {
     audio()?.pause(); audioKey = ''; editing = null;
-    for (const id of ['kPick', 'kBook', 'kFinal', 'kOne', 'kHead', 'kPlayer', 'kList', 'kBox']) $('#' + id).innerHTML = '';
+    for (const id of ['kPick', 'kBook', 'kFinal', 'kOne', 'kHead', 'kPlayer', 'kList', 'kBox', 'kDone']) $('#' + id).innerHTML = '';
     $('#kSum').innerHTML = 'いま聞く作品はないよ。新しい版の音声ができたら、ここに出るね <button class="mini" data-kact="reload">↻</button>';
   }
   function render() {
@@ -456,7 +456,7 @@ window.Kiki = (function () {
   // 上：行なおしの聞きくらべ待ち・頼んだ行（版・作品に関係なく全部）
   function renderTop() {
     const g = Gyou.top(hide?.before ? it => worksOf(it.ver).some(w => w.name === it.work) : null);   // 引っこめた作品の分は出さない
-    $('#kPick').innerHTML = g.pick; $('#kBook').innerHTML = g.book;
+    $('#kPick').innerHTML = g.pick; $('#kBook').innerHTML = g.book; $('#kDone').innerHTML = g.done;
     return g;
   }
   function renderList() {
