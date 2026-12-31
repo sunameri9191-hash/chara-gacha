@@ -300,7 +300,10 @@ window.Kiki = (function () {
   const stOf = (k, n, w, v) => stInfo(k, n, w, v).s;
   const stChip = (k, n) => { const x = stInfo(k, n); return `<span class="chip st-${x.s}">${ST4[x.s][0]}${ST4[x.s][1]}${x.s === 'doing' && x.who ? '（' + esc(x.who) + '）' : ''}</span>`; };
   const checkCount = (w, v, ch) => Object.entries(notes[nk(w, v)] || {}).filter(([k, n]) => (ch === undefined || +k.split('_')[0] === ch) && stOf(k, n, w, v) === 'check').length;
-  const reqTargets = () => Object.entries(wn()).filter(([k, n]) => stOf(k, n) === 'wait');
+  // 2026-12-31 行き先の行が無い付箋（行番号が -1、または依頼が「見つからなかった」で返った）。頼み直しても必ず戻るので、片づけるだけにする（ナソ）
+  const noLine = k => +k.split('_')[1] < 0;
+  const lost = (k, x) => noLine(k) || /その(行|章)が見つから/.test(x.note || '');
+  const reqTargets = () => Object.entries(wn()).filter(([k, n]) => !noLine(k) && stOf(k, n) === 'wait');
   function allDone() { const w = works().find(x => x.name === sel.work); return !!w && w.chs.length > 0 && w.chs.every(c => isDone(c.ch)); }
   // 作品の上の「📌 決まったこと」は 2026-12-31 に外した（ナソ「もう決まったことは全部外していいよ」）。中身は _行なおし/決まったこと.json に残してある（戻すなら v55 の renderKimari）
   // 上：修正の依頼ボタンと、最終チェック（🟠確認待ちの行）
@@ -315,13 +318,13 @@ window.Kiki = (function () {
       const c = { doing: 0, check: 0, ok: 0 }; for (const [k, n] of Object.entries(wn())) if (n.req) c[stOf(k, n)]++;
       if (c.doing || c.check || c.ok) h += `<div class="kreq locked"><small>${c.doing ? '🛠 依頼ずみ' : '✅ 直し済み'}（${[c.doing && `🔵直し中 ${c.doing}枚`, c.check && `🟠確認待ち ${c.check}枚`, c.ok && `🟢確認OK ${c.ok}枚`].filter(Boolean).join('・')}）。新しく付箋を付けると、また頼めるよ</small></div>`;
     }
-    const ent = Object.entries(wn()).map(([k, n]) => [k, n, stInfo(k, n)]).filter(x => x[2].s === 'check')
+    const ent = Object.entries(wn()).map(([k, n]) => [k, n, stInfo(k, n)]).filter(x => x[2].s === 'check' || (noLine(x[0]) && x[2].s === 'wait'))
       .sort((a, b) => { const [x, y] = [a[0].split('_').map(Number), b[0].split('_').map(Number)]; return x[0] - y[0] || x[1] - y[1]; });
     // ふだんはしまっておき、チェック漏れを探すときだけ開く（2026-12-20 ナソ要望）。開け閉めは finalOpen で覚えて、描き直しても勝手に閉じない。
     if (ent.length) h += `<details class="kfinal"${finalOpen ? ' open' : ''}><summary>🟠 最終チェック：確認待ち ${ent.length}行</summary><p class="vnote">直ったところだよ。聞いて「これでOK」なら 🟢、まだなら「まだ直したい」で 🟡 に戻して、また依頼してね。</p>${ent.map(([k, n, x]) => {
       const [ch, i] = k.split('_').map(Number), title = w.chs.find(c => c.ch === ch)?.title || `第${ch}章`;
-      return `<div class="krow"><small>${esc(title)} ${+i + 1}行 ${esc(Gyou.who(n.role, sel.work, sel.ver))}</small> <span class="gtext">${esc(n.text)}</span>${n.memo ? `<small class="vnote">メモ：${esc(n.memo)}</small>` : ''}${x.note ? `<small class="vnote">${esc(x.who || '')}：${esc(x.note)}</small>` : ''}
-        <div class="vrow"><button class="mini" data-kact="go" data-k="${n.now || k}">▶ 聞く</button><button class="send" data-kact="okfix" data-k="${k}">🟢 これでOK</button><button class="mini" data-kact="again" data-k="${k}">🟡 まだ直したい</button></div></div>`;
+      return `<div class="krow"><small>${esc(title)} ${noLine(k) ? '（いまの台本には無い行）' : `${+i + 1}行`} ${esc(Gyou.who(n.role, sel.work, sel.ver))}</small> <span class="gtext">${esc(n.text)}</span>${n.memo ? `<small class="vnote">メモ：${esc(n.memo)}</small>` : ''}${x.note ? `<small class="vnote">${esc(x.who || '')}：${esc(x.note)}</small>` : ''}
+        ${lost(k, x) ? `<div class="vrow"><button class="send" data-kact="drop" data-k="${k}">🗑 この付箋を片づける</button></div>` : `<div class="vrow"><button class="mini" data-kact="go" data-k="${n.now || k}">▶ 聞く</button><button class="send" data-kact="okfix" data-k="${k}">🟢 これでOK</button><button class="mini" data-kact="again" data-k="${k}">🟡 まだ直したい</button></div>`}</div>`;
     }).join('')}</details>`;
     $('#kFinal').innerHTML = h;
     $('#kFinal .kfinal')?.addEventListener('toggle', e => { finalOpen = e.target.open; });
@@ -854,7 +857,12 @@ window.Kiki = (function () {
     const d = details[dkey] || await readJson(`${DIR}/目次/${dkey}.json`).catch(() => null);
     // 行の番号は台本の直しでずれることがあるので、文で確かめる。見つからなければ頼んだときの番号のまま
     const near = (d?.chs?.[String(it.ch)] || []).filter(l => l.t === it.text_old && (!it.role || l.r === it.role)).sort((a, b) => Math.abs(a.i - it.i) - Math.abs(b.i - it.i))[0];
-    const i = near?.i ?? it.i, k = `${it.ch}_${i}`, nn = (notes[key] ||= {});
+    const i = near?.i ?? it.i, k = `${it.ch}_${i}`;
+    if (!(i >= 0)) {   // 行が無いので付箋は作らない（作ると「確認待ち」に戻り続ける）。メモは作品全体へのお願いの下書きへ
+      if (memo) { const o = ls.get('cg_kikiOneDraft', {}), d = (o[key] ||= {}); d.memo = [d.memo, `${it.text_old}：${memo}`].filter(Boolean).join('\n'); ls.set('cg_kikiOneDraft', o); }
+      render(); toast(`取り消したよ。いまの台本にその行が無いので、付箋は付けてないよ${memo ? '。メモは「作品全体へのお願い」の下書きに入れたよ' : ''}`); return;
+    }
+    const nn = (notes[key] ||= {});
     const n = (nn[k] ||= { kind: '', memo: '', text: it.text_old, role: it.role, at: local() });
     const x = stInfo(k, n, it.work, it.ver), doing = (n.req || n.sent) && x.s === 'doing';
     delete n.gyou;
@@ -985,6 +993,7 @@ window.Kiki = (function () {
       if (a === 'req') { await sendReq(b); return; }
       if (a === 'one') { await sendOne(); return; }
       if (a === 'mic') { await micTap(b.dataset.t); return; }
+      if (a === 'drop') { if (wn()[b.dataset.k]) { delete wn()[b.dataset.k]; editing = null; persist(); render(); toast('🗑 片づけたよ'); } return; }
       if (a === 'okfix') { const n = wn()[b.dataset.k]; if (n) { n.ok = local(); editing = null; persist(); render(); toast('🟢 確認OKにしたよ'); } return; }
       if (a === 'unok') { const n = wn()[b.dataset.k]; if (n) { delete n.ok; editing = null; persist(); render(); } return; }
       if (a === 'again') { editing = null; again(b.dataset.k); return; }
