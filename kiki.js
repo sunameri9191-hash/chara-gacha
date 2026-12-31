@@ -537,19 +537,11 @@ window.Kiki = (function () {
       <textarea data-kmemo="${l.i}" rows="2" placeholder="ひとことメモ（なくてもいい）">${esc(n.memo || '')}</textarea>${micBtn('kmemo')}
       ${times().length ? `<div class="vrow"><button class="mini" data-kact="line" data-i="${l.i}">▶ この行をもう一度</button></div>` : ''}${n.at ? `<div class="vrow kmv"><small>行がちがう？</small><button class="mini" data-kact="mv" data-k="${k}" data-d="-1">↑ 1つ前の行へ</button><button class="mini" data-kact="mv" data-k="${k}" data-d="1">↓ 次の行へ</button></div>` : ''}${canUndo(n) ? `<div class="vrow">${undoBtn(k, n)}</div>` : ''}<div class="vrow"><button class="send" data-kact="save" data-i="${l.i}">付箋を付ける</button>${n.at ? `<button class="mini" data-kact="unmark" data-i="${l.i}">付箋をはがす</button>` : ''}<button class="mini" data-kact="close">とじる</button></div></li>`;
   }
-  // 付箋のまとめ（作品ごと）と、白あんに送ったもののようす
+  // 白あんに送ったもののようす（付箋を種類ごとに並べたまとめは、2026-12-31 ナソ「いらない」で外した。付箋はセリフの行で見る）
   function renderBox() {
-    const ent = Object.entries(wn()).sort((a, b) => { const [x, y] = [a[0].split('_').map(Number), b[0].split('_').map(Number)]; return x[0] - y[0] || x[1] - y[1]; });
-    const free = ([, n]) => !n.req && !n.ok;   // 修正依頼に入れた・確認OK の付箋は、ここには出さない
-    const flow = ent.filter(e => free(e) && e[1].kind === 'flow' && !e[1].sent), fix = ent.filter(e => free(e) && e[1].kind && e[1].kind !== 'flow' && !e[1].gyou), none = ent.filter(e => free(e) && !e[1].kind);
     const sent = sel.ver !== 'yt' ? [] : Object.entries(status?.sent || {}).filter(([, s]) => s.work === sel.work).sort((a, b) => String(b[1].at).localeCompare(String(a[1].at)));
     const lost = sel.ver === 'yt' ? status?.lost?.[sel.work] || [] : [];
-    const row = ([k, n], act) => { const [ch, i] = k.split('_'); return `<div class="krow"><small>第${ch}章 ${+i + 1}行 ${esc(Gyou.who(n.role, sel.work, sel.ver))}</small> <span class="gtext">${esc(n.text)}</span>${n.memo ? `<small class="vnote">メモ：${esc(n.memo)}</small>` : ''}${act || ''}${canUndo(n) ? `<div class="vrow">${undoBtn(k, n)}</div>` : ''}</div>`; };
     let h = '';
-    if (none.length) h += `<details class="vdone"${Gyou.fold('none', false)}><summary>種類がまだの付箋（${none.length}）</summary>${none.map(e => row(e, `<button class="mini" data-kact="go" data-k="${e[0]}">この行へ</button>`)).join('')}</details>`;
-    if (fix.length) h += `<details class="vdone"${Gyou.fold('fix', true)}><summary>✂ 種類を選んだ付箋（${fix.length}）</summary><p class="vnote">「✂ 直す」で、その行の下に直す箱を開くよ。文言を直して作り直してね。</p>${fix.map(e => row(e, `<div class="vrow"><button class="mini" data-kact="gyou" data-k="${e[0]}">✂ 直す</button><button class="mini" data-kact="go" data-k="${e[0]}">聞き直す</button></div>`)).join('')}</details>`;
-    if (flow.length) h += `<details class="vdone"${Gyou.fold('flow', true)}><summary>📖 展開・流れの付箋（${flow.length}）</summary><p class="vnote">全部の章を聞いたら、上の「🛠 ボスに修正を依頼」でほかの付箋とまとめてボスに頼めるよ。ボスが台本と声を直すね。</p>
-      ${flow.map(e => row(e, `<button class="mini" data-kact="go" data-k="${e[0]}">聞き直す</button>`)).join('')}</details>`;
     if (sent.length) h += `<details class="vdone"${Gyou.fold('sent', sent.some(([, s]) => s.state !== 'おわり'))}><summary>白あんに送ったもの（${sent.length}）</summary>${sent.map(([, s]) =>
       `<div class="krow"><span class="chip ${s.state === 'おわり' ? 'ok' : s.state === 'とまった' ? 'botsu' : 'pending'}">${esc(s.state)}</span> <small>${esc(String(s.at).slice(5))}・${s.n || ''}枚</small><small class="vnote">${esc(s.note || '')}</small></div>`).join('')}</details>`;
     const mine = Object.values(ls.get('cg_kikiSent', {})).filter(x => x.work === sel.work && !status?.sent?.[x.id]);
