@@ -294,4 +294,5 @@ details.old{margin-top:6px}details.old summary{font-size:13px;color:var(--mut);c
 .kedit .kkinds .opt{flex:1 1 30%;height:auto;min-height:40px;line-height:1.25;padding:6px 4px;font-size:13px}
 /* ボタンを1段に横並び。文字は折り返さない（2026-12-31 ナソ） */
 .kyoko{flex-wrap:nowrap;gap:6px} .kyoko:empty{display:none} .kyoko>button{flex:1 1 auto;white-space:nowrap;padding:0 8px;font-size:13px}
+.kdic label{display:block;font-size:13px;margin-top:8px}.kdic input{width:100%;box-sizing:border-box;font:inherit;border:1px solid var(--line);border-radius:10px;padding:8px}.kdic .kwords .mini{flex:0 0 auto}.kdic .send{width:100%}
 .kmic{min-height:40px} .kmic.on{background:var(--coral);color:#fff}

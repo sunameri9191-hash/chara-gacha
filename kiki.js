@@ -86,6 +86,25 @@ window.Kiki = (function () {
     for (const w of new Set([...renMap.values()])) { for (const v of Object.values(NP)) if (notes[v + w] || doneCh[v + w]) stamp3(v + w); }
   }
 
+  // 2026-12-31 直しが終わると目次が書き直される（中身が変わったときだけ）。開きっぱなしの画面は古い行と音を持ったままなので、
+  // もどってきたときに目次の日時を見て、変わっていたら読み直す。聞いている最中・書いている最中はそっとしておく（続きの位置は端末に残る）
+  const detailAt = {};
+  async function readDetail(k) {
+    const f = await GDrive.byPath(`${DIR}/目次/${k}.json`);
+    if (!f) return null;
+    const d = await GDrive.media(f.id, 'json'); detailAt[k] = f.modifiedTime; return d;
+  }
+  let lastNewer = 0;
+  const inUse = () => busy || editing !== null || (audio() && !audio().paused) || !!document.querySelector('#v-kiki .gedit')
+    || !!document.activeElement?.matches?.('#v-kiki textarea, #v-kiki input, #v-kiki select');
+  async function newer() {
+    const k = dk();
+    if (!GDrive.saved() || !detailAt[k] || inUse() || Date.now() - lastNewer < 30000) return;
+    lastNewer = Date.now();
+    const f = await GDrive.byPath(`${DIR}/目次/${k}.json`).catch(() => null);
+    if (!f || f.modifiedTime === detailAt[k] || k !== dk() || inUse()) return;
+    audioKey = ''; blobs.clear(); await load(true);
+  }
   async function load(force) {
     const hd = document.querySelector('header'); if (hd) document.documentElement.style.setProperty('--hh', hd.offsetHeight + 'px');
     if (!GDrive.saved()) { $('#kSum').innerHTML = '<button class="mini login" data-act="login">🔑 Google でログイン</button>'; $('#kHead').innerHTML = $('#kList').innerHTML = $('#kBox').innerHTML = $('#kPick').innerHTML = $('#kBook').innerHTML = $('#kDone').innerHTML = ''; return; }
@@ -106,7 +125,7 @@ window.Kiki = (function () {
       const fresh0 = !w.chs.find(c => c.ch === sel.ch);
       if (fresh0) sel.ch = w.chs[0]?.ch || 0;
       saveSel();
-      if (force || !details[dk()]) details[dk()] = await readJson(`${DIR}/目次/${sel.ver}_${sel.work}.json`);
+      if (force || !details[dk()]) details[dk()] = await readDetail(dk());
       if (sel.ver === 'seijin' && !bases[sel.work]) {   // くらべる相手。読めなければ今までどおり全部出す
         const [yt, nasu] = await Promise.all(['yt', 'nasu'].map(v => readJson(`${DIR}/目次/${v}_${sel.work}.json`).catch(() => null)));
         bases[sel.work] = { yt, nasu }; if (details[dk()]) delete details[dk()]._diff;
@@ -510,6 +529,27 @@ window.Kiki = (function () {
     if (other) { load(); return; }
     render(); loadAudio().then(after);
   }
+  // ---------- 📕 辞書登録（2026-12-31 ナソ「私忘れンボうだからそのボタン欲しいな」） ----------
+  // 付箋のメモに「辞書登録 言葉＝読み」の行を足す。PC の shusei_irai.py がこの行を読んで、作品の読み辞書に入れる
+  let dic = null;   // 開いている欄 { k: 付箋の鍵, word, yomi }
+  const workText = () => Object.values(details[dk()]?.chs || {}).flat().map(l => l.t);
+  const dicWords = t => { const s = String(t || '').replace(/\[[^\]]*\]/g, ' '); const a = window.Intl?.Segmenter ? [...new Intl.Segmenter('ja', { granularity: 'word' }).segment(s)].filter(x => x.isWordLike).map(x => x.segment) : []; return [...new Set(a)]; };
+  const dicCheck = () => { const w = dic?.word.trim(); return !w ? '' : workText().some(t => t.includes(w)) ? '✓ 台本にある言葉だよ' : '⚠ 台本に無い言葉だよ。台本と同じ字で書いてね'; };
+  const dicBox = l => `<div class="kdic"><small class="vnote">下の言葉を順に押すと入るよ（手で書いてもいい）</small><div class="vrow kwords">${dicWords(l.t).map(w => `<button class="mini" data-kact="dicw" data-w="${esc(w)}">${esc(w)}</button>`).join('')}</div>
+    <label>台本の言葉<input data-kdic="word" maxlength="30" value="${esc(dic.word)}"></label><button class="mini" data-kact="dicclear">言葉を消す</button><small class="vnote" id="kDicSay">${dicCheck()}</small>
+    <label>読み方（かな）<input data-kdic="yomi" maxlength="60" value="${esc(dic.yomi)}" placeholder="例：はっか"></label>
+    <div class="vrow"><button class="send" data-kact="dicadd">付箋のメモに入れる</button></div></div>`;
+  function dicDraw() { const w = $('.kdic [data-kdic="word"]'), s = $('#kDicSay'); if (w) w.value = dic.word; if (s) s.textContent = dicCheck(); }
+  function dicAdd() {
+    const n = dic && wn()[dic.k]; if (!n) return;
+    const w = dic.word.trim(), y = dic.yomi.replace(/\s/g, '');
+    if (!w || !y) { toast('言葉と読み方の両方を書いてね'); return; }
+    if (!/^[ぁ-ヿ↓↑、]+$/.test(y)) { toast('読み方は、ひらがなかカタカナで書いてね'); return; }
+    if (!workText().some(t => t.includes(w))) { toast(`台本に「${w}」が無いよ。台本と同じ字で書いてね`); return; }
+    keepMemo();
+    n.memo = [n.memo, `辞書登録 ${w}＝${y}`].filter(Boolean).join('\n'); n.kind ||= 'read';
+    dic = null; persist(); renderList(); toast('メモに入れたよ。「🛠 ボスに修正を依頼」で送ると登録されるよ');
+  }
   function editBox(l, n) {
     n = n || {};
     const k = `${sel.ch}_${l.i}`, x = n.at ? stInfo(k, n) : { s: 'wait' };
@@ -522,7 +562,7 @@ window.Kiki = (function () {
     return `<li class="gedit kedit"><span class="lbl">✋ どこが気になる？（あとで決めてもいいよ）</span>${n.kind && !PICK[n.kind] ? `<small class="vnote">いまの種類：${KIND[n.kind]}（前の種類。このままでもいいよ）</small>` : ''}
       <div class="vrow kkinds">${Object.entries(PICK).map(([k, v]) => `<button class="opt" data-kact="kind" data-k="${k}" aria-pressed="${n.kind === k}">${v}</button>`).join('')}</div>
       <textarea data-kmemo="${l.i}" rows="2" placeholder="ひとことメモ（なくてもいい）">${esc(n.memo || '')}</textarea>
-      <div class="vrow kyoko">${micBtn('kmemo')}${times().length ? `<button class="mini" data-kact="line" data-i="${l.i}">▶ この行をもう一度</button>` : ''}</div>${canUndo(n) ? `<div class="vrow">${undoBtn(k, n)}</div>` : ''}<div class="vrow kyoko"><button class="send" data-kact="save" data-i="${l.i}">付箋を付ける</button>${n.at ? `<button class="mini" data-kact="unmark" data-i="${l.i}">付箋をはがす</button>` : ''}<button class="mini" data-kact="close">とじる</button></div></li>`;
+      <div class="vrow kyoko">${micBtn('kmemo')}${times().length ? `<button class="mini" data-kact="line" data-i="${l.i}">▶ この行をもう一度</button>` : ''}</div><div class="vrow kyoko"><button class="mini${dic?.k === k ? ' on' : ''}" data-kact="dic">📕 辞書登録</button></div>${dic?.k === k ? dicBox(l) : ''}${canUndo(n) ? `<div class="vrow">${undoBtn(k, n)}</div>` : ''}<div class="vrow kyoko"><button class="send" data-kact="save" data-i="${l.i}">付箋を付ける</button>${n.at ? `<button class="mini" data-kact="unmark" data-i="${l.i}">付箋をはがす</button>` : ''}<button class="mini" data-kact="close">とじる</button></div></li>`;
   }
   // 白あんに送ったもののようす（付箋を種類ごとに並べたまとめは、2026-12-31 ナソ「いらない」で外した。付箋はセリフの行で見る）
   function renderBox() {
@@ -786,7 +826,7 @@ window.Kiki = (function () {
   // アプリにもどったら読む・離れるときは待っている書き戻しをすぐやる
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { for (const [w, t] of Object.entries(saveTimers)) { clearTimeout(t); delete saveTimers[w]; sync(w); } return; }
-    if (!$('#v-kiki').hidden) { pull(false); refreshStatus(); }
+    if (!$('#v-kiki').hidden) { pull(false); refreshStatus(); newer(); }
   });
   // 2026-12-20 ナソ「白あんに送るボタンは消して」：展開・流れも「🛠 ボスに修正を依頼」でボスが直す。前に送った 白あんへ_*.json のようすは「白あんに送ったもの」に出したまま
   // その行の下に、行なおしの箱を開く
@@ -894,6 +934,7 @@ window.Kiki = (function () {
   });
   document.addEventListener('input', e => {
     if (e.target.dataset?.kone) { const o = ls.get('cg_kikiOneDraft', {}); (o[nk()] ||= {})[e.target.dataset.kone] = e.target.value; ls.set('cg_kikiOneDraft', o); }
+    if (e.target.dataset?.kdic && dic) { dic[e.target.dataset.kdic] = e.target.value; const s = $('#kDicSay'); if (s) s.textContent = dicCheck(); }
     if (e.target.id === 'kAll') { const all = ls.get('cg_kikiAll', {}); all[nk()] = e.target.value; ls.set('cg_kikiAll', all); }
   });
   document.addEventListener('click', async e => {
@@ -924,6 +965,10 @@ window.Kiki = (function () {
         document.querySelectorAll('.kedit [data-kact="kind"]').forEach(x => x.setAttribute('aria-pressed', x.dataset.k === n.kind));
         persist(); return;
       }
+      if (a === 'dic') { const k = `${sel.ch}_${editing}`; if (!wn()[k]) return; keepMemo(); dic = dic?.k === k ? null : { k, word: '', yomi: '' }; renderList(); return; }
+      if (a === 'dicw') { if (dic) { dic.word = (dic.word + b.dataset.w).slice(0, 30); dicDraw(); } return; }
+      if (a === 'dicclear') { if (dic) { dic.word = ''; dicDraw(); } return; }
+      if (a === 'dicadd') { dicAdd(); return; }
       if (a === 'save') {
         const i = +b.dataset.i, n = wn()[`${sel.ch}_${i}`];
         if (n) { n.memo = (document.querySelector(`[data-kmemo="${i}"]`)?.value || '').trim(); persist(); }
