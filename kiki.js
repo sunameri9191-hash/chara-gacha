@@ -93,7 +93,6 @@ window.Kiki = (function () {
     try {
       if (!idx || force) { $('#kSum').textContent = '読みこみ中…'; const h = await readJson(DIR + '/聞くタブ_引っこめ.json'); idx = await readJson(DIR + '/目次.json'); hide = h; details = {}; bases = {}; migrate(); }
       if (!status || force) { status = await readJson(DIR + '/聞いてチェック.json').catch(() => null); lastStatus = Date.now(); }
-      if (!kimari || force) kimari = await readJson(DIR + '/決まったこと.json').catch(() => null) || {};
       if (!pub || force) pub = await readJson(DIR + '/公開順.json').catch(() => null);
       if (!heroes || force) { heroes = await readJson(DIR + '/ヒロインの名前.json').catch(() => null); Gyou.setHeroes(heroes); }
       const pulled = pull(force || !lastPull);   // 待たずに描く。ほかの端末の分が混ざったら描き直す
@@ -284,28 +283,13 @@ window.Kiki = (function () {
   const checkCount = (w, v, ch) => Object.entries(notes[nk(w, v)] || {}).filter(([k, n]) => (ch === undefined || +k.split('_')[0] === ch) && stOf(k, n, w, v) === 'check').length;
   const reqTargets = () => Object.entries(wn()).filter(([k, n]) => stOf(k, n) === 'wait');
   function allDone() { const w = works().find(x => x.name === sel.work); return !!w && w.chs.length > 0 && w.chs.every(c => isDone(c.ch)); }
-  // 2026-12-21 ナソ「Duet と決めたことを、チェックシートに分かる形で」：_行なおし/決まったこと.json（作品名 → 決まったこと①〜）を
-  //   作品の上に「📌 決まったこと」でしまっておく。▶ でその行へ（YouTube 用だけ。ナソ用は行の番号がちがう）
-  let kimari = null, kimariOpen = false;
-  function renderKimari() {
-    const k = kimari?.[sel.work]; if (!k) return '';
-    const w = works().find(x => x.name === sel.work), yt = sel.ver === 'yt';
-    const ttl = ch => w?.chs.find(c => c.ch === ch)?.title || `第${ch}章`;
-    const li = a => a?.length ? `<ul>${a.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '';
-    return `<details class="kkimari"${kimariOpen ? ' open' : ''}><summary>📌 決まったこと ${k.items.length}件（${esc(k.from || '')}・${esc(k.at || '')}）</summary>
-      <p class="vnote">${esc(k.how || '')}</p>
-      ${k.items.map(it => `<div class="krow"><b>${esc(it.no)} ${esc(it.title)}</b> <small class="kwho${it.who === 'ナソ' ? ' me' : ''}">${it.who === 'ナソ' ? 'ナソが決めた' : 'Duet が決めた（ナソOK）'}</small>
-        <span class="gtext">${esc(it.text)}</span>
-        ${it.places?.length ? `<div class="vrow kpl">${it.places.map(p => yt ? `<button class="mini" data-kact="go" data-k="${p.ch}_${p.i}">▶ ${esc(ttl(p.ch))} ${p.i + 1}行（${esc(p.kind)}）</button>` : `<small>${esc(ttl(p.ch))}（${esc(p.kind)}）</small>`).join('')}</div>` : ''}</div>`).join('')}
-      ${k.nasu?.length ? `<p><b>ナソ用では</b></p>${li(k.nasu)}` : ''}${k.other?.length ? `<p><b>台本のほか</b></p>${li(k.other)}` : ''}${k.note?.length ? `<p><b>メモ</b></p>${li(k.note)}` : ''}
-      ${yt ? '' : '<p class="vnote">▶ の行の番号は YouTube 用のもの。ほかの版はボスが同じセリフを探して直すよ。</p>'}</details>`;
-  }
+  // 作品の上の「📌 決まったこと」は 2026-12-31 に外した（ナソ「もう決まったことは全部外していいよ」）。中身は _行なおし/決まったこと.json に残してある（戻すなら v55 の renderKimari）
   // 上：修正の依頼ボタンと、最終チェック（🟠確認待ちの行）
   let finalOpen = false;
   function renderFinal() {
     const w = works().find(x => x.name === sel.work); if (!w) { $('#kFinal').innerHTML = ''; return; }
     const tg = reqTargets(), left = w.chs.filter(c => !isDone(c.ch)).length;
-    let h = renderKimari();
+    let h = '';
     if (tg.length && !left) h += `<div class="kreq"><textarea id="kAll" rows="2" placeholder="ボスへ全体のひとこと（なくてもいい）">${esc(ls.get('cg_kikiAll', {})[nk()] || '')}</textarea><button class="send" data-kact="req"${sending ? ' disabled' : ''}>${sending ? '送ってるよ…' : `🛠 ボスに修正を依頼（付箋 ${tg.length}枚）`}</button><small>全部の章を聞き終わったから頼めるよ。展開・流れも言い回し・読みも、ボスがまとめて直して声を作り直すね。直ったら 🟠確認待ち になるよ。</small></div>`;
     else if (tg.length) h += `<div class="kreq locked"><small>全部の章に ✓ が付いたら「🛠 ボスに修正を依頼」が押せるよ（あと ${left}章・付箋 ${tg.length}枚）</small></div>`;
     else {   // 新しく頼む付箋がないとき：依頼ずみの印だけ出す
@@ -322,7 +306,6 @@ window.Kiki = (function () {
     }).join('')}</details>`;
     $('#kFinal').innerHTML = h;
     $('#kFinal .kfinal')?.addEventListener('toggle', e => { finalOpen = e.target.open; });
-    $('#kFinal .kkimari')?.addEventListener('toggle', e => { kimariOpen = e.target.open; });
   }
   let sending = false;   // 送っている間は、描き直されてもボタンを押せないままにする（二重の依頼よけ）
   async function sendReq(b) {

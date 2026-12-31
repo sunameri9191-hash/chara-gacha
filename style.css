@@ -275,10 +275,6 @@ details.old{margin-top:6px}details.old summary{font-size:13px;color:var(--mut);c
 .kone input,.kone textarea{width:100%;box-sizing:border-box;font:inherit;font-size:16px;border:1px solid var(--line);border-radius:10px;padding:6px;margin-top:2px}
 .kone .send{width:100%}
 .kone details summary{font-weight:400;font-size:13px}
-.kkimari{border:2px solid var(--acc);border-radius:12px;padding:8px 10px;margin:6px 0;background:#f5fcfa}
-.kkimari summary{font-weight:bold}
-.kkimari ul{margin:2px 0 6px 1.2em;padding:0}
-.kkimari .kpl{flex-wrap:wrap;gap:4px;margin-top:4px}
 .kwho{background:#eee;border-radius:8px;padding:0 6px;font-size:.75em}
 .kwho.me{background:#ffd9cf}
 /* 聞く：販売用の「新しい所だけ」（2026-12-23） */
