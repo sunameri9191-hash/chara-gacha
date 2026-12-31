@@ -1,5 +1,5 @@
-// Google ドライブとのやりとり（2026-12-12 ボス。ガチャ・声えらび・進み具合で共通）
-// 読む：drive.readonly（PC が置いた えらび帳.json・mp3・進み具合.json）
+// Google ドライブとのやりとり（2026-12-12 ボス。ガチャ・声えらび・聞くで共通）
+// 読む：drive.readonly（PC が置いた えらび帳.json・mp3）
 // 書く：drive.file（アプリが作ったフォルダ「キャラシートの注文」「声のえらび帳の返事」にだけ）
 window.GDrive = (function () {
   const CLIENT_ID = '353261537596-9iuvv9soapdubbgingmc5fv9bqfu59tp.apps.googleusercontent.com';

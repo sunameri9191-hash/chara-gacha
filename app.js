@@ -234,7 +234,7 @@
   // ---------- ボスに送る（2026-12-13〜）----------
   // My Drive 直下の「キャラシートの注文」フォルダに 注文_時刻.json を置く。
   // PC の 音声作品\_しくみ\chara_order_watch.py が拾って、ボスが白あん用のシートを作り、muse.ai で知らせる
-  // ログインとドライブへの出し入れは drive.js（2026-12-12〜 声えらび・進み具合と共通）
+  // ログインとドライブへの出し入れは drive.js（2026-12-12〜 声えらび・聞くと共通）
   const ORDER_DIR = 'キャラシートの注文';
   const gfetch = (url, opt) => GDrive.gfetch(url, opt);
   async function orderFolder() {
