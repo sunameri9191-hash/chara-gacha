@@ -76,6 +76,7 @@ window.Kiki = (function () {
     for (const k of Object.keys(pos)) { const m = k.match(POSRE); if (m && renMap.has(m[2])) { const nk2 = `${m[1] || ''}${renMap.get(m[2])}/${m[3]}`; if (!(nk2 in pos)) pos[nk2] = pos[k]; delete pos[k]; } }
     const files = ls.get('cg_kikiFiles', {}); for (const k of Object.keys(files)) if (ren(k) !== k) { if (!files[ren(k)]) files[ren(k)] = files[k]; delete files[k]; }
     const all = ls.get('cg_kikiAll', {}); moveObj(all, (a, b) => b || a);
+    for (const k of ['cg_kikiOne', 'cg_kikiOneDraft']) { const o = ls.get(k, {}); moveObj(o, (a, b) => Array.isArray(a) ? [...a, ...b] : b || a); ls.set(k, o); }
     const reqs = ls.get('cg_kikiReqs', {}); for (const r of Object.values(reqs)) if (r?.key) r.key = ren(r.key);
     if (renMap.has(sel.work)) { sel.work = renMap.get(sel.work); saveSel(); }
     ls.set('cg_kikiNotes', notes); ls.set('cg_kikiDone', doneCh); ls.set('cg_kikiMeta', meta); ls.set('cg_kikiSnap', snap);
@@ -341,6 +342,62 @@ window.Kiki = (function () {
     toast('ボスに頼んだよ。直ったところは 🟠確認待ち で上に出るね');
     } finally { sending = false; }
   }
+  // 2026-12-31 ナソ「1セリフごとの付箋とは別に、作品全体を通して、読みの辞書登録やイントネーションの要望を投げられる項目がほしい」
+  //   いつでも送れる（全章✓を待たない）。付箋なし・ひとことだけの修正依頼として届き、ボスが読み辞書（読み替え.json）に足して、その言葉の行を作り直す
+  let oneOpen = false, oneDoneOpen = false, oneKey = '', oneSending = false;
+  function oneList() {
+    const all = ls.get('cg_kikiOne', {}), l = all[nk()] || [];
+    let ch = false;
+    const xs = l.map(o => {
+      const r = status?.req?.[o.id];
+      if (r && (o.state !== r.state || o.note !== (r.note || ''))) { o.state = r.state; o.note = r.note || ''; ch = true; }   // 一覧から古い依頼が消えても結果が残るように控える
+      return o;
+    });
+    if (ch) ls.set('cg_kikiOne', all);
+    const row = o => `<div class="krow"><b>${esc([o.word && `「${o.word}」`, o.yomi && `→ ${o.yomi}`].filter(Boolean).join(' ') || 'お願い')}</b>${o.memo ? ` <span class="gtext">${esc(o.memo)}</span>` : ''}
+      <small class="vnote">${o.state === 'おわり' ? '✅ おわり' : o.state === 'とまった' ? '⚠ とまった' : o.state === '直し中' ? '🔵 直し中' : '🟡 送った'}：${esc(o.note || (o.state ? '' : 'ボスに届くのを待っているよ'))}</small></div>`;
+    const rest = xs.filter(o => o.state !== 'おわり').reverse(), done = xs.filter(o => o.state === 'おわり').reverse();
+    return { n: rest.length, h: rest.map(row).join('') + (done.length ? `<details class="konedone"${oneDoneOpen ? ' open' : ''}><summary>✅ おわったお願い ${done.length}件</summary>${done.map(row).join('')}</details>` : '') };
+  }
+  const oneTitle = n => `📖 作品全体へのお願い（読み・イントネーション）${n ? ` <b class="count">${n}</b>件すすめ中` : ''}`;
+  function renderOne() {
+    const box = $('#kOne'), w = works().find(x => x.name === sel.work); if (!w) { box.innerHTML = ''; return; }
+    const l = oneList();
+    if (oneKey === nk() && box.contains(document.activeElement) && document.activeElement.dataset?.kone) {   // 書いている途中は、欄は描き直さない
+      $('#kOneSum').innerHTML = oneTitle(l.n); $('#kOneList').innerHTML = l.h;
+    } else {
+      oneKey = nk();
+      const d = ls.get('cg_kikiOneDraft', {})[nk()] || {};
+      box.innerHTML = `<details class="kone"${oneOpen ? ' open' : ''}><summary id="kOneSum">${oneTitle(l.n)}</summary>
+        <p class="vnote">いま選んでいる「${esc(w.name)}」（${VER[sel.ver]}）に出てくる言葉を、まとめて直すお願いだよ。全部聞き終わる前でも送れるよ。</p>
+        <label>直したい言葉<input data-kone="word" maxlength="30" placeholder="例：獣神" value="${esc(d.word || '')}"></label>
+        <label>読み方（分かるときだけ）<input data-kone="yomi" maxlength="60" placeholder="例：じゅうじん" value="${esc(d.yomi || '')}"></label>
+        <label>どうしてほしいか（読み方を書いたら、なくてもいい）<textarea data-kone="memo" rows="2" maxlength="500" placeholder="例：「じゅう」を高く。語りのところだけ">${esc(d.memo || '')}</textarea></label>
+        <button class="send" data-kact="one"${oneSending ? ' disabled' : ''}>${oneSending ? '送ってるよ…' : '📖 このお願いを送る'}</button>
+        <p class="vnote">読み方は辞書に登録して、その言葉の行の声を作り直すよ。イントネーションは近づけるところまで（ぴったりは約束できないんだ）。</p>
+        <div id="kOneList">${l.h}</div></details>`;
+      box.querySelector('.kone').addEventListener('toggle', e => { if (e.target.classList.contains('kone')) oneOpen = e.target.open; });
+    }
+    $('#kOneList .konedone')?.addEventListener('toggle', e => { oneDoneOpen = e.target.open; });
+  }
+  async function sendOne() {
+    if (oneSending) return;
+    const key = nk(), ver = sel.ver, work = sel.work, w = works().find(x => x.name === work); if (!w) return;
+    const v = k => ($(`#kOne [data-kone="${k}"]`)?.value || '').replace(/\s+/g, ' ').trim(), word = v('word'), yomi = v('yomi'), memo = v('memo');
+    if (yomi && !word) { toast('どの言葉の読み方か、「直したい言葉」に書いてね'); return; }
+    if (!yomi && !memo) { toast(word ? '読み方か、どうしてほしいかを書いてね' : 'お願いを書いてね'); return; }
+    oneSending = true; document.activeElement?.blur?.(); renderOne();
+    try {
+      const id = stamp() + '_' + Math.random().toString(36).slice(2, 6), at = local();
+      const body = { id, type: '修正依頼', ver, work, key, at, chapters: w.chs.map(c => ({ ch: c.ch, title: c.title })), notes: [],
+        memo: ['【作品全体への要望】読み・イントネーション', word && `言葉：${word}`, yomi && `読み方：${yomi}`, memo && `どうしてほしいか：${memo}`].filter(Boolean).join('\n') };
+      const dir = await GDrive.myFolder(OUT_DIR, 'cg_kikiDir');
+      await GDrive.upload(dir, `修正依頼_${id}.json`, JSON.stringify(body, null, 1));
+      const all = ls.get('cg_kikiOne', {}); (all[key] ||= []).push({ id, at, word, yomi, memo }); ls.set('cg_kikiOne', all);
+      const dr = ls.get('cg_kikiOneDraft', {}); delete dr[key]; ls.set('cg_kikiOneDraft', dr);
+      toast('お願いを送ったよ。進み具合はこの欄に出るね');
+    } finally { oneSending = false; renderOne(); }
+  }
   // 🟡 に戻す：前の頼みは hist に残す
   function again(k) {
     const n = wn()[k]; if (!n) return;
@@ -369,7 +426,7 @@ window.Kiki = (function () {
   // ---------- 画面 ----------
   function renderEmpty() {
     audio()?.pause(); audioKey = ''; editing = null;
-    for (const id of ['kPick', 'kBook', 'kFinal', 'kHead', 'kPlayer', 'kList', 'kBox']) $('#' + id).innerHTML = '';
+    for (const id of ['kPick', 'kBook', 'kFinal', 'kOne', 'kHead', 'kPlayer', 'kList', 'kBox']) $('#' + id).innerHTML = '';
     $('#kSum').innerHTML = 'いま聞く作品はないよ。新しい版の音声ができたら、ここに出るね <button class="mini" data-kact="reload">↻</button>';
   }
   function render() {
@@ -377,7 +434,7 @@ window.Kiki = (function () {
     const ws = works(), w = ws.find(x => x.name === sel.work), all = Object.values(wn());
     const open = Object.entries(wn()).filter(([k, n]) => stOf(k, n) === 'wait').length;
     const g = renderTop(), cc = checkCount(sel.work, sel.ver);
-    renderFinal();
+    renderFinal(); renderOne();
     $('#kSum').innerHTML = (g.waiting ? `✂ 聞きくらべ待ち <b class="count">${g.waiting}</b> 行（すぐ下）。` : '') + (cc ? `🟠 確認待ち <b class="count">${cc}</b> 行（すぐ下）。` : '') + `聞きながら「✋ ここ気になる」、直したい行は ✂。付箋 <b class="count">${all.length}</b>${open ? `（まだ渡していない ${open}）` : ''}${all.length ? ' <button class="mini" data-kact="box">付箋のまとめ ↓</button>' : ''} <button class="mini" data-kact="reload">↻</button>`;
     let h = `<div class="vrow gver">${['yt', 'nasu', 'seijin'].filter(v => worksOf(v).length).map(v => `<button class="opt" data-kact="ver" data-v="${v}" aria-pressed="${sel.ver === v}">${VER[v]}</button>`).join('')}</div>`;
     h += `<select class="gsel" data-ksel="work">${ws.map(x => {
@@ -830,6 +887,7 @@ window.Kiki = (function () {
     if (e.target.dataset?.kfollow !== undefined) { follow = e.target.checked; }
   });
   document.addEventListener('input', e => {
+    if (e.target.dataset?.kone) { const o = ls.get('cg_kikiOneDraft', {}); (o[nk()] ||= {})[e.target.dataset.kone] = e.target.value; ls.set('cg_kikiOneDraft', o); }
     if (e.target.id === 'kAll') { const all = ls.get('cg_kikiAll', {}); all[nk()] = e.target.value; ls.set('cg_kikiAll', all); }
   });
   document.addEventListener('click', async e => {
@@ -874,6 +932,7 @@ window.Kiki = (function () {
       if (a === 'go') { go(b.dataset.k); return; }
       if (a === 'gyou') { await toGyou(b.dataset.k); return; }
       if (a === 'req') { await sendReq(b); return; }
+      if (a === 'one') { await sendOne(); return; }
       if (a === 'okfix') { const n = wn()[b.dataset.k]; if (n) { n.ok = local(); editing = null; persist(); render(); toast('🟢 確認OKにしたよ'); } return; }
       if (a === 'unok') { const n = wn()[b.dataset.k]; if (n) { delete n.ok; editing = null; persist(); render(); } return; }
       if (a === 'again') { editing = null; again(b.dataset.k); return; }

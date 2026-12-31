@@ -270,6 +270,12 @@ details.old{margin-top:6px}details.old summary{font-size:13px;color:var(--mut);c
 .pathpick{background:#eef8f6;border:1px solid #b5ddd6;border-radius:12px;padding:8px 10px;margin-top:8px}
 .pathpick textarea{width:100%;box-sizing:border-box;font-size:13px}
 
+.kone{border:2px solid var(--acc);border-radius:12px;padding:8px 10px;margin:6px 0}
+.kone summary{font-weight:bold}
+.kone label{display:block;font-size:13px;margin:6px 0}
+.kone input,.kone textarea{width:100%;box-sizing:border-box;font:inherit;font-size:16px;border:1px solid var(--line);border-radius:10px;padding:6px;margin-top:2px}
+.kone .send{width:100%}
+.kone details summary{font-weight:400;font-size:13px}
 .kkimari{border:2px solid var(--acc);border-radius:12px;padding:8px 10px;margin:6px 0;background:#f5fcfa}
 .kkimari summary{font-weight:bold}
 .kkimari ul{margin:2px 0 6px 1.2em;padding:0}
