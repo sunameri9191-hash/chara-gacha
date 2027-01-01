@@ -264,7 +264,8 @@ window.Kiki = (function () {
     const ls_ = details[dk()]?.chs?.[String(ch)] || [], out = new Map(), ms = (kawa?.works?.[dk()] || []).filter(m => m.ch === ch);
     if (!ms.length || !ls_.length) return out;
     let hs = mkMemo.get(ls_); if (!hs) mkMemo.set(ls_, hs = ls_.map(l => sign(l.r, l.t)));
-    const ok = mkOk[nk()] || {};
+    const ok = mkOk[nk()] || {}, okAt = {};   // okAt：付箋を「これでOK」にした行 → その時刻。それより前に付いた印は、もう聞いたので出さない（2027-01-02 ナソ「手間が一回増えた」）
+    for (const [k, n] of Object.entries(wn())) if (n.ok) okAt[n.now || k] = n.ok;
     for (const m of ms) {
       if (ok[m.id]) continue;
       let at = -1, best = null;
@@ -275,6 +276,7 @@ window.Kiki = (function () {
       });
       if (at < 0) continue;
       const i = ls_[at].i, o = out.get(i);
+      if ((okAt[`${ch}_${i}`] || '') >= (m.at || '0')) continue;
       out.set(i, { k: m.k, ids: [...(o?.ids || []), m.id] });
     }
     return new Map([...out].sort((a, b) => a[0] - b[0]));
@@ -564,8 +566,8 @@ window.Kiki = (function () {
       const n = nn[`${sel.ch}_${l.i}`], st = n ? stOf(`${sel.ch}_${l.i}`, n) : '';
       const tag = n ? stChip(`${sel.ch}_${l.i}`, n) + ` <span class="chip ${KCLS[n.kind] || ''}">✋${n.kind ? KIND[n.kind] : ''}${n.sent ? '・送った' : n.gyou ? '・行なおしへ' : ''}</span>` : '';
       const fo = Gyou.isOpen(l.i), m = mks.get(l.i);
-      const mb = m ? `<span class="vrow kmkb"><button class="mini" data-kact="mkok" data-i="${l.i}">👂 確かめた</button><button class="mini" data-kact="mknext" data-i="${l.i}">次の変わった行 ▶</button></span>`
-        : l.i === lo ? `<span class="vrow kmkb"><button class="mini" data-kact="mkback">↩ 消した印を戻す</button>${mkNext(l.i) ? `<button class="mini" data-kact="mknext" data-i="${l.i}">次の変わった行 ▶</button>` : ''}</span>` : '';
+      const mb = m ? `<span class="vrow kmkb">${!n || st === 'ok' ? `<button class="mini" data-kact="mkok" data-i="${l.i}">👂 確かめた</button>` : ''}<button class="mini" data-kact="mknext" data-i="${l.i}">次の変わった行 ▶</button></span>`
+        : l.i === lo ? `<span class="vrow kmkb">${lastOk.ids.length ? '<button class="mini" data-kact="mkback">↩ 消した印を戻す</button>' : ''}${mkNext(l.i) ? `<button class="mini" data-kact="mknext" data-i="${l.i}">次の変わった行 ▶</button>` : ''}</span>` : '';
       let li = pre + `<li class="gline kline${dc}${l.i === cur ? ' now' : ''}${n ? ' marked st-' + st : ''}${m ? ' mk mk-' + m.k : ''}${fo ? ' open' : ''}" data-kact="line" data-i="${l.i}"><button class="kfix${fo ? ' on' : ''}" data-kact="fix" data-i="${l.i}" aria-label="この行を直す">✂</button><span class="kno">${l.i + 1}</span><span class="grole">${esc(Gyou.who(l.r, sel.work, sel.ver))}</span>${isNew ? '<span class="chip knew">🆕 声が新しい</span>' : ''}${m ? `<span class="chip mk-${m.k}">${MK[m.k] || '変わった'}</span>` : ''}${tag}${Gyou.chip(l.i)}<span class="gtext">${esc(l.t).replace(/^(\[[^\]]*\])/, '<small class="ktag">$1</small>')}</span>${n?.memo ? `<small class="vnote">メモ：${esc(n.memo)}</small>` : ''}${mb}</li>`;
       if (editing === l.i) li += editBox(l, n);
       li += Gyou.box(l);
@@ -1067,7 +1069,7 @@ window.Kiki = (function () {
       if (a === 'one') { await sendOne(); return; }
       if (a === 'mic') { await micTap(b.dataset.t); return; }
       if (a === 'drop') { if (wn()[b.dataset.k]) { delete wn()[b.dataset.k]; editing = null; persist(); render(); toast('🗑 片づけたよ'); } return; }
-      if (a === 'okfix') { const n = wn()[b.dataset.k]; if (n) { n.ok = local(); editing = null; persist(); render(); toast('🟢 確認OKにしたよ'); } return; }
+      if (a === 'okfix') { const n = wn()[b.dataset.k]; if (n) { const [c, i] = (n.now || b.dataset.k).split('_').map(Number); if (marks(c).has(i)) lastOk = { key: nk(), ch: c, i, ids: [] }; n.ok = local(); editing = null; persist(); render(); toast('🟢 確認OKにしたよ'); } return; }
       if (a === 'unok') { const n = wn()[b.dataset.k]; if (n) { delete n.ok; editing = null; persist(); render(); } return; }
       if (a === 'again') { editing = null; again(b.dataset.k); return; }
       if (a === 'unagain') { editing = null; unagain(b.dataset.k); return; }
