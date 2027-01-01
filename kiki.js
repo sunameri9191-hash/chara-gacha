@@ -304,6 +304,8 @@ window.Kiki = (function () {
   const noLine = k => +k.split('_')[1] < 0;
   const lost = (k, x) => noLine(k) || /その(行|章)が見つから/.test(x.note || '');
   const reqTargets = () => Object.entries(wn()).filter(([k, n]) => !noLine(k) && stOf(k, n) === 'wait');
+  // どの章の付箋が何枚か（例：第一章 3枚・第二章 5枚）
+  const byChText = (tg, w) => { const m = new Map(); for (const [k] of tg) { const c = +k.split('_')[0]; m.set(c, (m.get(c) || 0) + 1); } return [...m].sort((a, b) => a[0] - b[0]).map(([c, n]) => `${w.chs.find(x => x.ch === c)?.title || `第${c}章`} ${n}枚`).join('・'); };
   function allDone() { const w = works().find(x => x.name === sel.work); return !!w && w.chs.length > 0 && w.chs.every(c => isDone(c.ch)); }
   // 作品の上の「📌 決まったこと」は 2026-12-31 に外した（ナソ「もう決まったことは全部外していいよ」）。中身は _行なおし/決まったこと.json に残してある（戻すなら v55 の renderKimari）
   // 上：修正の依頼ボタンと、最終チェック（🟠確認待ちの行）
@@ -312,8 +314,10 @@ window.Kiki = (function () {
     const w = works().find(x => x.name === sel.work); if (!w) { $('#kFinal').innerHTML = ''; return; }
     const tg = reqTargets(), left = w.chs.filter(c => !isDone(c.ch)).length;
     let h = '';
-    if (tg.length && !left) h += `<div class="kreq"><textarea id="kAll" rows="2" placeholder="ボスへ全体のひとこと（なくてもいい）">${esc(ls.get('cg_kikiAll', {})[nk()] || '')}</textarea><button class="send" data-kact="req"${sending ? ' disabled' : ''}>${sending ? '送ってるよ…' : `🛠 ボスに修正を依頼（付箋 ${tg.length}枚）`}</button><small>全部の章を聞き終わったから頼めるよ。展開・流れも言い回し・読みも、ボスがまとめて直して声を作り直すね。直ったら 🟠確認待ち になるよ。</small></div>`;
-    else if (tg.length) h += `<div class="kreq locked"><small>全部の章に ✓ が付いたら「🛠 ボスに修正を依頼」が押せるよ（あと ${left}章・付箋 ${tg.length}枚）</small></div>`;
+    // 2027-01-01 ナソ「途中用のボタンほしい。☑️マークは日を跨いでこまめにチェックするから重宝してるんだ」：全部の章に✓が無くても、付箋があれば頼める。✓はさわらない
+    if (tg.length) h += `<div class="kreq"><textarea id="kAll" rows="2" placeholder="ボスへ全体のひとこと（なくてもいい）">${esc(ls.get('cg_kikiAll', {})[nk()] || '')}</textarea><button class="send" data-kact="req"${sending ? ' disabled' : ''}>${sending ? '送ってるよ…' : left ? `📮 ここまでの分を依頼（付箋 ${tg.length}枚）` : `🛠 ボスに修正を依頼（付箋 ${tg.length}枚）`}</button><small>${left
+      ? `送る付箋：${esc(byChText(tg, w))}<br>✓ がまだの章が ${left}章あっても頼めるよ。✓ はそのまま残るね。直している間は、送った章に新しい付箋を付けないで、続きの章を聞いてね（行の番号がずれるため）。`
+      : '全部の章を聞き終わったから頼めるよ。展開・流れも言い回し・読みも、ボスがまとめて直して声を作り直すね。直ったら 🟠確認待ち になるよ。'}</small></div>`;
     else {   // 新しく頼む付箋がないとき：依頼ずみの印だけ出す
       const c = { doing: 0, check: 0, ok: 0 }; for (const [k, n] of Object.entries(wn())) if (n.req) c[stOf(k, n)]++;
       if (c.doing || c.check || c.ok) h += `<div class="kreq locked"><small>${c.doing ? '🛠 依頼ずみ' : '✅ 直し済み'}（${[c.doing && `🔵直し中 ${c.doing}枚`, c.check && `🟠確認待ち ${c.check}枚`, c.ok && `🟢確認OK ${c.ok}枚`].filter(Boolean).join('・')}）。新しく付箋を付けると、また頼めるよ</small></div>`;
@@ -332,14 +336,16 @@ window.Kiki = (function () {
   let sending = false;   // 送っている間は、描き直されてもボタンを押せないままにする（二重の依頼よけ）
   async function sendReq(b) {
     if (sending) return;
+    keepMemo();   // 書きかけの付箋のメモも入れて送る
     const tg = reqTargets(), w = works().find(x => x.name === sel.work), key = nk();
-    if (!tg.length || !w || !allDone()) return;
-    if (!confirm(`付箋 ${tg.length}枚の直しを、ボスにまとめて頼むね。いい？`)) return;
+    if (!tg.length || !w) return;
+    const part = !allDone();   // 途中までの依頼
+    if (!confirm(part ? `ここまでの付箋 ${tg.length}枚を、ボスに頼むね。いい？\n\n${byChText(tg, w)}\n\n✓ はそのまま残るよ。` : `付箋 ${tg.length}枚の直しを、ボスにまとめて頼むね。いい？`)) return;
     sending = true; b.disabled = true; b.textContent = '送ってるよ…';
     try {
     const id = stamp() + '_' + Math.random().toString(36).slice(2, 6);
     const body = { id, type: '修正依頼', ver: sel.ver, work: sel.work, key, at: local(), memo: ($('#kAll')?.value || '').trim(),
-      chapters: w.chs.map(c => ({ ch: c.ch, title: c.title })),
+      chapters: w.chs.map(c => ({ ch: c.ch, title: c.title, ...(part ? { heard: isDone(c.ch) || tg.some(([k]) => +k.split('_')[0] === c.ch) } : {}) })),   // heard は途中までの依頼のときだけ。PC はこれで「まだ聞いていない章」を知る
       notes: tg.map(([k, n]) => { const [ch, i] = k.split('_').map(Number); return { key: k, ch, i, kind: n.kind || '', role: n.role || '', text: n.text || '', memo: n.memo || '', again: n.again || '' }; }) };
     const dir = await GDrive.myFolder(OUT_DIR, 'cg_kikiDir');
     await GDrive.upload(dir, `修正依頼_${id}.json`, JSON.stringify(body, null, 1));
@@ -347,7 +353,7 @@ window.Kiki = (function () {
     const all = ls.get('cg_kikiAll', {}); delete all[key]; ls.set('cg_kikiAll', all);
     const s = ls.get('cg_kikiReqs', {}); s[id] = { id, key, at: body.at, n: tg.length }; ls.set('cg_kikiReqs', s);
     sending = false; persist(key); render();
-    toast('ボスに頼んだよ。直ったところは 🟠確認待ち で上に出るね');
+    toast(part ? 'ここまでの分をボスに頼んだよ。続きの章は、そのまま聞いて付箋を付けてね' : 'ボスに頼んだよ。直ったところは 🟠確認待ち で上に出るね');
     } finally { sending = false; }
   }
   // 2026-12-31 ナソ「1セリフごとの付箋とは別に、作品全体を通して、読みの辞書登録やイントネーションの要望を投げられる項目がほしい」
@@ -578,7 +584,7 @@ window.Kiki = (function () {
     if (mine.length) h += `<p class="vnote">PC に届くのを待っている送りもの ${mine.length}つ（30秒ほど）</p>`;
     if (lost.length) h += `<details class="vdone"${Gyou.fold('lost', true)}><summary>⚠ 台本の作り直しで見つからなくなった直し（${lost.length}）</summary><p class="vnote">行なおしで直した文言が、新しい台本の中に見つからなかったよ。もう一度直すなら、その行の ✂ で。</p>${lost.map(x =>
       `<div class="krow"><small>第${x.ch}章 ${esc(Gyou.who(x.role, sel.work, sel.ver))}</small> <span class="gtext">${esc(x.new)}</span><small class="vnote">もとは：${esc(x.old)}</small></div>`).join('')}</details>`;
-    h += '<p class="note">おすすめの順番：全部の章を聞いて付箋を付ける → 「🛠 ボスに修正を依頼」 → 🟠確認待ちを聞いて確かめる。セリフや読みは ✂ で自分で直すこともできるよ。</p>';
+    h += '<p class="note">おすすめの順番：聞いて付箋を付ける → 「📮 ここまでの分を依頼」（全部の章に ✓ なら「🛠 ボスに修正を依頼」） → 🟠確認待ちを聞いて確かめる。セリフや読みは ✂ で自分で直すこともできるよ。</p>';
     h += '<p class="note">✂ で「作り直す」と、ボスが声の案を3つ作るよ（GPU が空いていれば数分）。いちばん上で聞きくらべて「これにする」で、その行を差し替えて章をつなぎ直す。書斎に保存してある章は、保存し直してね。</p>';
     $('#kBox').innerHTML = h;
   }
